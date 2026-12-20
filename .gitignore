@@ -1,0 +1,15 @@
+# build
+launcher-rs/target/
+launcher-rs/dist/
+
+# release published by build-app.sh (zip + latest.json): it is regenerated, it does not belong in the repository
+release/
+
+# macOS
+.DS_Store
+
+# never in the repository: databases, private keys, secrets
+*.kdbx
+*.key
+.env
+.env.*
