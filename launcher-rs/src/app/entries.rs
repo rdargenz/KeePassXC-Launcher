@@ -418,7 +418,7 @@ impl App {
             theme::section(ui, p, &format!("Possible conflicts ({})", conflicts.len()));
             theme::card(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new("Same name (even with \"(1)\", \"-MacName\", \"conflict\"…) but different content: compare them and, if needed, merge them.").color(p.muted).size(12.0));
+                ui.label(RichText::new("Same name (even with \"(1)\", \"-MacName\", \"conflict\"…) but different content: compare them, or merge an older version into the most recent one.").color(p.muted).size(12.0));
                 if conflicts.is_empty() {
                     ui.label(RichText::new("No conflict found.").color(p.muted));
                 }
@@ -431,10 +431,21 @@ impl App {
                             acts.push(Act::CompareFiles(vec![paths[0].clone(), paths[1].clone()]));
                         }
                     });
-                    for x in &paths {
+                    for (k, x) in paths.iter().enumerate() {
                         ui.horizontal(|ui| {
                             ui.add_space(24.0);
                             file_line(ui, x, self);
+                            if k > 0 {
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui
+                                        .add(theme::btn("⤵  Merge into the most recent…"))
+                                        .on_hover_text(format!("Merges this file into {} (full KeePassXC merge, with a preview). This file is not modified.", basename(&paths[0])))
+                                        .clicked()
+                                    {
+                                        acts.push(Act::MergeInto(vec![paths[0].clone(), x.clone()]));
+                                    }
+                                });
+                            }
                         });
                     }
                     let _ = gi;

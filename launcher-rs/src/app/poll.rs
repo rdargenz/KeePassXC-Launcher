@@ -359,14 +359,29 @@ impl App {
                         if !self.status.1 && self.status.0.starts_with("Comparing") {
                             self.status = (String::new(), false);
                         }
-                        self.modal = Modal::Compare { c, paths, pws }
+                        if std::mem::take(&mut self.merge_direct) {
+                            // straight to the merge window: target = first path, source = second; preview computed in the background
+                            let (t, s, pt, ps) = (paths[0].clone(), paths[1].clone(), pws[0].clone(), pws[1].clone());
+                            let (tx, cx) = (self.tx.clone(), ctx.clone());
+                            std::thread::spawn(move || {
+                                let _ = tx.send(Msg::MergePreview(merge::preview_full(&t, &s, &pt, &ps)));
+                                cx.request_repaint();
+                            });
+                            self.modal = Modal::Merge { mode: merge::Mode::Full, target: 0, c, paths, pws, changes: None, running: false, err: String::new() };
+                        } else {
+                            self.modal = Modal::Compare { c, paths, pws }
+                        }
                     }
                     Ok(CmpRes::Need(bad)) => {
+                        self.merge_direct = false;
                         self.status = (String::new(), false);
                         self.modal = Modal::ComparePw { paths, pw: vec![String::new(), String::new()], bad };
                         self.focus_pending = true;
                     }
-                    Err(e) => self.fail(e),
+                    Err(e) => {
+                        self.merge_direct = false;
+                        self.fail(e)
+                    }
                 },
                 Msg::Orphans(removed, orph) => {
                     self.say(format!("Refreshed: {} removed from the lists.", plural(removed, "reference", "references")));

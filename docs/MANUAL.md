@@ -149,7 +149,10 @@ The app does not keep the passwords: to recognize identical ones it only keeps a
 
 **Tidy up** collects the files to sort out: identical copies, old copies and possible sync conflicts (OneDrive).
 For each group you choose which one to keep; **Compare** opens the direct comparison.
-In *Possible conflicts* (same name but different content) **⇄ Compare the two most recent** compares the two most recent versions of the group.
+In *Possible conflicts* (same name but different content) **⇄ Compare the two most recent** compares the two most recent versions of the group.  
+Every older version also has **⤵ Merge into the most recent…**: it opens the merge window directly, with the preview of the changes.  
+The older file is not modified; the same protections as for any merge apply (safety copy next to the most recent file, automatic restore, KeePassXC closed).  
+If a group has more than two versions, repeat it for each one.
 What you delete goes to the app's **Trash** and can be restored.
 
 **Excluded** holds the databases and folders hidden from the list.

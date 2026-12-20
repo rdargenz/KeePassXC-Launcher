@@ -221,6 +221,8 @@ pub struct App {
     checking_update: bool,
     updating: bool,
     last_update_check: Instant,
+    /// the next finished comparison opens the merge window directly (source = second path, target = first)
+    merge_direct: bool,
     pending_finish: Option<(Vec<String>, HashMap<String, String>, Vec<(String, String)>)>,
 }
 
@@ -264,6 +266,8 @@ enum Act {
     ToggleNode(String),
     ExpandAll(bool),
     CompareFiles(Vec<String>),
+    /// [target, source]: merge `source` into `target` (full KeePassXC merge, with preview)
+    MergeInto(Vec<String>),
     SelEntry(String, String, bool),
     SelEntries(Vec<(String, String)>, bool),
     Transfer(bool),

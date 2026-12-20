@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.0
+- Tidy up › Possible conflicts: every older version has a "Merge into the most recent…" button that opens the merge window directly (preview of the changes, safety copy, automatic restore on error), without going through the comparison.
+
 ## 1.0.0
 First public release.
 

@@ -68,6 +68,7 @@ impl App {
             updating: false,
             last_update_check: Instant::now(),
             pending_finish: None,
+            merge_direct: false,
         };
         a.refresh(&cc.egui_ctx);
         a.scan(&cc.egui_ctx);
@@ -589,6 +590,10 @@ impl App {
             Act::ExpandAll(open) => {
                 self.expanded = if open { self.nodes.iter().cloned().collect() } else { HashSet::new() };
                 save_expanded(&self.expanded);
+            }
+            Act::MergeInto(paths) => {
+                self.merge_direct = true;
+                self.start_compare(ctx, paths, vec![String::new(), String::new()]);
             }
             Act::CompareFiles(paths) => self.start_compare(ctx, paths, vec![String::new(), String::new()]),
             Act::NewRule(node) => {
