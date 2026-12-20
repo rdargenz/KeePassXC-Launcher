@@ -1,4 +1,5 @@
 //! Per-wallet Excel report (no passwords): databases, status and entry health.
+use crate::i18n::tr;
 use crate::config::Dict;
 use crate::index::{self, Index};
 use crate::scan::Row;
@@ -35,13 +36,13 @@ pub fn write(dest: &str, rows: &[Row], assign: &Dict<String>, ix: Option<&Index>
     let num = |s: Option<&Stat>, f: fn(&Stat) -> usize| s.map(|x| f(x).to_string()).unwrap_or_else(|| "—".into());
 
     let mut list: Vec<&Row> = rows.iter().filter(|r| !r.excluded()).collect();
-    let client = |r: &Row| assign.get(&r.path).cloned().unwrap_or_else(|| "(no wallet)".into());
+    let client = |r: &Row| assign.get(&r.path).cloned().unwrap_or_else(|| tr("(no wallet)").into());
     list.sort_by_key(|r| (client(r).to_lowercase(), r.display().to_lowercase()));
 
     // sheet 1: summary per wallet
     let ws = wb.add_worksheet();
-    ws.set_name("Summary").map_err(err)?;
-    let head = ["Wallet", "Databases", "With password in vault", "Entries", "Reused passwords", "Weak passwords", "Expired entries"];
+    ws.set_name(tr("Summary")).map_err(err)?;
+    let head = ["Wallet", "Databases", tr("With password in vault"), tr("Entries"), tr("Reused passwords"), tr("Weak passwords"), tr("Expired entries")];
     for (c, h) in head.iter().enumerate() {
         ws.write_string_with_format(0, c as u16, *h, &bold).map_err(err)?;
     }
@@ -75,8 +76,8 @@ pub fn write(dest: &str, rows: &[Row], assign: &Dict<String>, ix: Option<&Index>
     let ws = wb.add_worksheet();
     ws.set_name("Databases").map_err(err)?;
     let head = [
-        "Wallet", "Name", "File", "Folder", "Location", "Modified", "Size KB", "Password in vault", "Entries", "Reused", "Weak", "Expired",
-        "To review", "Full path",
+        "Wallet", tr("Name"), "File", tr("Folder"), tr("Location"), tr("Modified"), tr("Size KB"), tr("Password in vault"), tr("Entries"), tr("Reused"), tr("Weak"), tr("Expired"),
+        tr("To review"), tr("Full path"),
     ];
     for (c, h) in head.iter().enumerate() {
         ws.write_string_with_format(0, c as u16, *h, &bold).map_err(err)?;
@@ -93,7 +94,7 @@ pub fn write(dest: &str, rows: &[Row], assign: &Dict<String>, ix: Option<&Index>
             r.loc.clone(),
             mt,
             format!("{:.0}", r.size as f64 / 1024.0),
-            if r.pw { "Yes" } else { "No" }.into(),
+            if r.pw { tr("Yes") } else { "No" }.into(),
             num(s, |x| x.entries),
             num(s, |x| x.reused),
             num(s, |x| x.weak),
@@ -112,6 +113,6 @@ pub fn write(dest: &str, rows: &[Row], assign: &Dict<String>, ix: Option<&Index>
     ws.autofilter(0, 0, list.len() as u32, (head.len() - 1) as u16).map_err(err)?;
 
     let buf = wb.save_to_buffer().map_err(err)?;
-    crate::config::write_private(std::path::Path::new(dest), &buf).map_err(|e| format!("Cannot save the report ({e})."))?;
+    crate::config::write_private(std::path::Path::new(dest), &buf).map_err(|e| tf!("Cannot save the report ({}).", e))?;
     Ok(list.len())
 }

@@ -37,24 +37,24 @@ impl App {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 if manage {
-                    theme::page_header(ui, p, "Cleanup and management", "Copies, backups and duplicates: compare, export, fix passwords and files.");
+                    theme::page_header(ui, p, tr("Cleanup and management"), tr("Copies, backups and duplicates: compare, export, fix passwords and files."));
                 } else {
-                    theme::page_header(ui, p, "Databases", "Pick the databases and open them in KeePassXC, already unlocked if the password is in the vault.");
+                    theme::page_header(ui, p, "Databases", tr("Pick the databases and open them in KeePassXC, already unlocked if the password is in the vault."));
                 }
             });
         });
         ui.add_space(14.0);
-        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("🔍  Search by name or path").desired_width(f32::INFINITY).margin(Margin::symmetric(12, 9)));
+        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tr("🔍  Search by name or path")).desired_width(f32::INFINITY).margin(Margin::symmetric(12, 9)));
         ui.add_space(12.0);
         let sel = self.selected_paths();
 
         let base: Vec<&Row> = self.rows.iter().filter(|r| !r.excluded()).collect();
         let counts = [
-            (Filter::All, "All", base.len()),
-            (Filter::WithPw, "With password", base.iter().filter(|r| r.pw).count()),
-            (Filter::WithoutPw, "Without password", base.iter().filter(|r| !r.pw && !is_old_file(r)).count()),
-            (Filter::ToReview, "To review", base.iter().filter(|r| !r.flags.is_empty()).count()),
-            (Filter::Recent, "Recently used", base.iter().filter(|r| r.used > 0).count()),
+            (Filter::All, tr("All"), base.len()),
+            (Filter::WithPw, tr("With password"), base.iter().filter(|r| r.pw).count()),
+            (Filter::WithoutPw, tr("Without password"), base.iter().filter(|r| !r.pw && !is_old_file(r)).count()),
+            (Filter::ToReview, tr("To review"), base.iter().filter(|r| !r.flags.is_empty()).count()),
+            (Filter::Recent, tr("Recently used"), base.iter().filter(|r| r.used > 0).count()),
         ];
         ui.horizontal(|ui| {
             for (f, l, n) in counts {
@@ -65,7 +65,7 @@ impl App {
             if let Some(cf) = self.client_filter.clone() {
                 let label = match &cf {
                     ClientFilter::Node(n) => format!("🏢  {}   ✕", n.replace('/', " › ")),
-                    ClientFilter::Unassigned => "🏢  No wallet   ✕".to_string(),
+                    ClientFilter::Unassigned => tr("🏢  No wallet   ✕").to_string(),
                 };
                 if ui
                     .add(
@@ -75,21 +75,21 @@ impl App {
                             .corner_radius(CornerRadius::same(15))
                             .min_size(egui::vec2(0.0, 28.0)),
                     )
-                    .on_hover_text("Remove the wallet filter")
+                    .on_hover_text(tr("Remove the wallet filter"))
                     .clicked()
                 {
                     acts.push(Act::FilterClient(None));
                 }
                 if let ClientFilter::Node(n) = &cf {
                     let k = self.count_in(n);
-                    if ui.add_enabled(k > 0, theme::primary(p, format!("▶  Open all ({k})"))).clicked() {
+                    if ui.add_enabled(k > 0, theme::primary(p, tf!("▶  Open all ({})", k))).clicked() {
                         acts.push(Act::OpenClient(n.clone()));
                     }
                 }
             }
             // main action on the right of the filters
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let label = if sel.is_empty() { "▶  Open in KeePassXC".to_string() } else { format!("▶  Open in KeePassXC ({})", sel.len()) };
+                let label = if sel.is_empty() { tr("▶  Open in KeePassXC").to_string() } else { tf!("▶  Open in KeePassXC ({})", sel.len()) };
                 if ui.add_enabled(!sel.is_empty(), theme::primary(p, label).min_size(egui::vec2(0.0, 30.0))).clicked() {
                     acts.push(Act::Open(sel.clone()));
                 }
@@ -98,10 +98,10 @@ impl App {
         ui.add_space(10.0);
 
         ui.horizontal_wrapped(|ui| {
-            if ui.add(theme::btn("↺  Last selection")).on_hover_text("Select again the databases opened last time").clicked() {
+            if ui.add(theme::btn(tr("↺  Last selection"))).on_hover_text(tr("Select again the databases opened last time")).clicked() {
                 self.sel = ops::last_selection().into_iter().collect();
             }
-            if ui.add(theme::btn("✚  Add file…")).clicked() {
+            if ui.add(theme::btn(tr("✚  Add file…"))).clicked() {
                 if let Some(f) = rfd::FileDialog::new().set_title("Choose a KeePass database (.kdbx)").add_filter("KeePass", &["kdbx"]).pick_file() {
                     let f = f.to_string_lossy().into_owned();
                     let mut ex = read_lines(EXTRA);
@@ -110,7 +110,7 @@ impl App {
                         write_lines(EXTRA, &ex);
                     }
                     self.sel.insert(f.clone());
-                    self.say(format!("Added {}.", basename(&f)));
+                    self.say(tf!("Added {}.", basename(&f)));
                     self.refresh(ctx);
                 }
             }
@@ -119,28 +119,28 @@ impl App {
             });
             if manage {
                 ui.add_space(6.0);
-                if ui.add_enabled(sel.len() == 2, theme::btn("⇄  Compare")).on_disabled_hover_text("Select two databases").clicked() {
+                if ui.add_enabled(sel.len() == 2, theme::btn(tr("⇄  Compare"))).on_disabled_hover_text(tr("Select two databases")).clicked() {
                     acts.push(Act::Compare);
                 }
-                if ui.add(theme::btn("📤  Export…")).clicked() {
+                if ui.add(theme::btn(tr("📤  Export…"))).clicked() {
                     acts.push(Act::Export);
                 }
                 if ui.add_enabled(!sel.is_empty(), theme::btn("🔑  Password…")).clicked() {
                     acts.push(Act::SetPw(sel.clone()));
                 }
-                if ui.add_enabled(!sel.is_empty(), theme::btn("🚫  Exclude")).clicked() {
+                if ui.add_enabled(!sel.is_empty(), theme::btn(tr("🚫  Exclude"))).clicked() {
                     acts.push(Act::Exclude(sel.clone(), true));
                 }
-                if ui.add_enabled(!sel.is_empty(), theme::danger_outline(p, "🗑  Trash")).clicked() {
+                if ui.add_enabled(!sel.is_empty(), theme::danger_outline(p, tr("🗑  Trash"))).clicked() {
                     acts.push(Act::Trash(sel.clone()));
                 }
             }
             if !sel.is_empty() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("Deselect").color(p.accent)).frame(false)).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(tr("Deselect")).color(p.accent)).frame(false)).clicked() {
                         self.sel.clear();
                     }
-                    ui.label(RichText::new(plural(sel.len(), "selected", "selected")).color(p.muted));
+                    ui.label(RichText::new(plural(sel.len(), "selected item", "selected items")).color(p.muted));
                 });
             }
         });
@@ -151,9 +151,9 @@ impl App {
             ui.set_min_size(ui.available_size());
             if view.is_empty() {
                 if self.rows.is_empty() && (self.scanning || self.refreshing) {
-                    theme::empty_state(ui, p, "🔍", "Looking for databases…", "Spotlight, OneDrive, cloud and external volumes.");
+                    theme::empty_state(ui, p, "🔍", tr("Looking for databases…"), tr("Spotlight, OneDrive, cloud and external volumes."));
                 } else {
-                    theme::empty_state(ui, p, "📂", "No database here", "Change the filter or the search, or add a .kdbx file.");
+                    theme::empty_state(ui, p, "📂", tr("No database here"), tr("Change the filter or the search, or add a .kdbx file."));
                 }
                 return;
             }
@@ -194,16 +194,16 @@ impl App {
         tb.header(30.0, |mut h| {
             h.col(|ui| {
                 let mut a = all_sel;
-                if ui.checkbox(&mut a, "").on_hover_text("Select all the visible ones").changed() {
+                if ui.checkbox(&mut a, "").on_hover_text(tr("Select all the visible ones")).changed() {
                     toggle_all = Some(a);
                 }
             });
-            for t in ["Name", "Wallet", "Folder", "Location", "Pw", "Modified"] {
+            for t in [tr("Name"), "Wallet", tr("Folder"), tr("Location"), "Pw", tr("Modified")] {
                 h.col(|ui| head(ui, t));
             }
             if manage {
-                h.col(|ui| head(ui, "Size"));
-                h.col(|ui| head(ui, "To review"));
+                h.col(|ui| head(ui, tr("Size")));
+                h.col(|ui| head(ui, tr("To review")));
             } else {
                 h.col(|_| {});
             }
@@ -231,7 +231,7 @@ impl App {
                     tint(ui);
                     if let Some(f) = aged {
                         let tag = if f == Flag::Old { "OLD" } else { "BACKUP" };
-                        theme::pill(ui, tag, p.aged).on_hover_text("Old or backup file: it is usually not the one to use");
+                        theme::pill(ui, tag, p.aged).on_hover_text(tr("Old or backup file: it is usually not the one to use"));
                         ui.add(egui::Label::new(RichText::new(r.display()).strong().color(p.aged)).truncate()).on_hover_text(&r.name);
                     } else {
                         ui.add(egui::Label::new(RichText::new(r.display()).strong()).truncate()).on_hover_text(&r.name);
@@ -257,12 +257,12 @@ impl App {
                 });
                 row.col(|ui| {
                     tint(ui);
-                    theme::pill(ui, &r.loc, loc_color(p, &r.loc));
+                    theme::pill(ui, trs(&r.loc), loc_color(p, &r.loc));
                 });
                 row.col(|ui| {
                     tint(ui);
                     if r.pw {
-                        theme::pill(ui, "🔑", p.ok).on_hover_text("Password saved in the vault");
+                        theme::pill(ui, "🔑", p.ok).on_hover_text(tr("Password saved in the vault"));
                     } else {
                         ui.label(RichText::new("—").color(p.muted));
                     }
@@ -282,7 +282,7 @@ impl App {
                             let resp = theme::pill(ui, f.label(), flag_color(p, *f));
                             if *f == Flag::Ident {
                                 let tip: Vec<String> = r.twins.iter().map(|(n, d)| format!("{n}  ({d})")).collect();
-                                resp.on_hover_text(format!("Same content as:\n{}", tip.join("\n")));
+                                resp.on_hover_text(tf!("Same content as:\n{}", tip.join("\n")));
                             }
                         }
                     });
@@ -306,27 +306,27 @@ impl App {
                             ui.close_menu();
                         }
                     };
-                    item(ui, "▶  Open in KeePassXC", Act::Open(targets.clone()));
-                    item(ui, "🔑  Set or change password…", Act::SetPw(targets.clone()));
+                    item(ui, tr("▶  Open in KeePassXC"), Act::Open(targets.clone()));
+                    item(ui, tr("🔑  Set or change password…"), Act::SetPw(targets.clone()));
                     if one && r.pw {
-                        item(ui, "👁  Show password…", Act::Show(r.path.clone()));
-                        item(ui, "📋  Copy password", Act::Copy(r.path.clone()));
+                        item(ui, tr("👁  Show password…"), Act::Show(r.path.clone()));
+                        item(ui, tr("📋  Copy password"), Act::Copy(r.path.clone()));
                     }
-                    item(ui, "✖  Remove password from the vault", Act::Forget(targets.clone()));
+                    item(ui, tr("✖  Remove password from the vault"), Act::Forget(targets.clone()));
                     ui.separator();
                     if one {
-                        item(ui, "📁  Show in Finder", Act::Reveal(r.path.clone()));
-                        item(ui, "🏷  Short name…", Act::Alias(r.path.clone()));
-                        item(ui, "✏  Rename the file…", Act::Rename(r.path.clone()));
+                        item(ui, tr("📁  Show in Finder"), Act::Reveal(r.path.clone()));
+                        item(ui, tr("🏷  Short name…"), Act::Alias(r.path.clone()));
+                        item(ui, tr("✏  Rename the file…"), Act::Rename(r.path.clone()));
                         ui.separator();
                     }
-                    item(ui, "🚫  Exclude from the list", Act::Exclude(targets.clone(), true));
+                    item(ui, tr("🚫  Exclude from the list"), Act::Exclude(targets.clone(), true));
                     if one {
-                        item(ui, "🚫  Exclude the whole folder", Act::ExcludeDir(r.path.clone()));
+                        item(ui, tr("🚫  Exclude the whole folder"), Act::ExcludeDir(r.path.clone()));
                     }
-                    item(ui, "🗑  Move to Trash…", Act::Trash(targets.clone()));
+                    item(ui, tr("🗑  Move to Trash…"), Act::Trash(targets.clone()));
                     ui.separator();
-                    ui.menu_button("🏢  Assign to wallet", |ui| client_menu_items(ui, nodes, &targets, acts));
+                    ui.menu_button(tr("🏢  Assign to wallet"), |ui| client_menu_items(ui, nodes, &targets, acts));
                 });
             });
         });
@@ -360,41 +360,41 @@ impl App {
     }
 
     pub(super) fn excluded_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: Pal) {
-        theme::page_header(ui, p, "Excluded", "Databases and folders hidden from the list. They are not touched on disk.");
+        theme::page_header(ui, p, tr("Excluded"), tr("Databases and folders hidden from the list. They are not touched on disk."));
         ui.add_space(16.0);
         let dirs = self.excl_dirs.clone();
         let mut restore_dir = None;
         let mut restore = Vec::new();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            theme::section(ui, p, "Excluded folders");
+            theme::section(ui, p, tr("Excluded folders"));
             theme::card(p).inner_margin(Margin::same(8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 if dirs.is_empty() {
-                    ui.label(RichText::new("No excluded folder.").color(p.muted));
+                    ui.label(RichText::new(tr("No excluded folder.")).color(p.muted));
                 }
                 for (i, d) in dirs.iter().enumerate() {
                     if i > 0 {
                         ui.separator();
                     }
                     let n = self.rows.iter().filter(|r| &r.excl_dir == d).count();
-                    if theme::list_row(ui, p, "📁", &pretty_dir(d), &plural(n, "database", "databases"), "Restore") {
+                    if theme::list_row(ui, p, "📁", &pretty_dir(d), &plural(n, "database", "databases"), tr("Restore")) {
                         restore_dir = Some(d.clone());
                     }
                 }
             });
             ui.add_space(16.0);
-            theme::section(ui, p, "Excluded databases");
+            theme::section(ui, p, tr("Excluded databases"));
             theme::card(p).inner_margin(Margin::same(8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let ex: Vec<&Row> = self.rows.iter().filter(|r| r.excl_file).collect();
                 if ex.is_empty() {
-                    ui.label(RichText::new("No excluded database.").color(p.muted));
+                    ui.label(RichText::new(tr("No excluded database.")).color(p.muted));
                 }
                 for (i, r) in ex.iter().enumerate() {
                     if i > 0 {
                         ui.separator();
                     }
-                    if theme::list_row(ui, p, "🗄", r.display(), &r.pretty, "Restore") {
+                    if theme::list_row(ui, p, "🗄", r.display(), &r.pretty, tr("Restore")) {
                         restore.push(r.path.clone());
                     }
                 }
@@ -411,14 +411,14 @@ impl App {
     }
 
     pub(super) fn trash_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: Pal) {
-        theme::page_header(ui, p, "Trash", "Databases moved to the Trash by this app. You can put them back where they were.");
+        theme::page_header(ui, p, tr("Trash"), tr("Databases moved to the Trash by this app. You can put them back where they were."));
         ui.add_space(16.0);
         let items = self.trash.clone();
         let mut restore = Vec::new();
         theme::card(p).inner_margin(Margin::same(8)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             if items.is_empty() {
-                theme::empty_state(ui, p, "🗑", "The Trash is empty", "The databases you move to the Trash appear here.");
+                theme::empty_state(ui, p, "🗑", tr("The Trash is empty"), tr("The databases you move to the Trash appear here."));
                 return;
             }
             egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
@@ -426,7 +426,7 @@ impl App {
                     if i > 0 {
                         ui.separator();
                     }
-                    if theme::list_row(ui, p, "🗄", &t.name, &format!("{}  ·  {}", t.pretty, fmt_time(t.when)), "↶  Restore") {
+                    if theme::list_row(ui, p, "🗄", &t.name, &format!("{}  ·  {}", t.pretty, fmt_time(t.when)), tr("↶  Restore")) {
                         restore.push(t.tid.clone());
                     }
                 }
@@ -434,7 +434,7 @@ impl App {
         });
         if !restore.is_empty() {
             let (k, errs) = ops::restore(&restore);
-            let m = format!("Restored: {k}.");
+            let m = tf!("Restored: {}.", k);
             if errs.is_empty() {
                 self.say(m)
             } else {
@@ -445,7 +445,7 @@ impl App {
     }
 
     pub(super) fn vault_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: Pal) {
-        theme::page_header(ui, p, "Vault", "The database passwords are kept in a KeePass database (KDBX 4) on this Mac. No Keychain.");
+        theme::page_header(ui, p, "Vault", tr("The database passwords are kept in a KeePass database (KDBX 4) on this Mac. No Keychain."));
         ui.add_space(16.0);
         let (unlocked, n) = {
             let v = self.vault.lock().unwrap();
@@ -461,45 +461,46 @@ impl App {
                     });
                     ui.add_space(6.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(if unlocked { "Unlocked" } else { "Locked" }).size(20.0).strong().color(col));
+                        ui.label(RichText::new(if unlocked { tr("Unlocked") } else { tr("Locked") }).size(20.0).strong().color(col));
                         ui.label(
                             RichText::new(if unlocked {
-                                format!("{} in the vault", plural(n, "saved password", "saved passwords"))
+                                tf!("{} in the vault", plural(n, "saved password", "saved passwords"))
                             } else {
-                                "Unlock with the master password to use the saved passwords.".into()
+                                tr("Unlock with the master password to use the saved passwords.").into()
                             })
                             .color(p.muted),
                         );
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if unlocked {
-                            if ui.add(theme::btn("🔑  Change master password…")).clicked() {
+                            if ui.add(theme::btn(tr("🔑  Change master password…"))).clicked() {
                                 self.authed(Then::ChangeMaster);
                             }
-                            if ui.add(theme::btn("🔒  Lock now")).clicked() {
+                            if ui.add(theme::btn(tr("🔒  Lock now"))).clicked() {
                                 self.lock_now(ctx);
                             }
-                        } else if ui.add(theme::primary(p, "🔓  Unlock…")).clicked() {
+                        } else if ui.add(theme::primary(p, tr("🔓  Unlock…"))).clicked() {
                             self.open_vault_modal();
                         }
                     });
                 });
             });
             ui.add_space(16.0);
-            theme::section(ui, p, "Protection");
+            theme::section(ui, p, tr("Protection"));
             theme::card(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
                     theme::pill(ui, "KDBX 4", p.accent);
                     theme::pill(ui, "AES-256 · Argon2id 64 MiB", p.accent);
-                    theme::pill(ui, "Locks after 15 min", p.teal);
-                    theme::pill(ui, "Re-confirm every 5 min", p.teal);
-                    theme::pill(ui, "Clipboard cleared after 30 s", p.teal);
+                    theme::pill(ui, tr("Locks after 15 min"), p.teal);
+                    theme::pill(ui, tr("Locks on sleep / screen lock"), p.teal);
+                    theme::pill(ui, tr("Re-confirm every 5 min"), p.teal);
+                    theme::pill(ui, tr("Clipboard cleared after 30 s"), p.teal);
                 });
                 ui.add_space(8.0);
-                ui.label(RichText::new("Showing, copying and exporting passwords asks for the master password again.").color(p.muted));
+                ui.label(RichText::new(tr("Showing, copying and exporting passwords asks for the master password again.")).color(p.muted));
                 ui.label(
-                    RichText::new("You can open it with KeePassXC too (same master password): \"Database\" group, one entry per file, \"Percorso\" (path) field with the full path.")
+                    RichText::new(tr("You can open it with KeePassXC too (same master password): \"Database\" group, one entry per file, \"Percorso\" (path) field with the full path."))
                         .color(p.muted),
                 );
                 ui.horizontal(|ui| {
@@ -507,10 +508,10 @@ impl App {
                     ui.label(RichText::new(pretty_dir(&config::file(VAULT).to_string_lossy())).monospace().size(12.0));
                 });
                 ui.horizontal(|ui| {
-                    if ui.add(theme::btn("📁  Show in Finder")).clicked() {
+                    if ui.add(theme::btn(tr("📁  Show in Finder"))).clicked() {
                         let _ = std::process::Command::new("open").arg("-R").arg(config::file(VAULT)).spawn();
                     }
-                    if ui.add(theme::btn("🔐  Open in KeePassXC")).on_hover_text("It will ask for the master password").clicked() {
+                    if ui.add(theme::btn(tr("🔐  Open in KeePassXC"))).on_hover_text(tr("It will ask for the master password")).clicked() {
                         let _ = std::process::Command::new("open").args(["-b", "org.keepassxc.keepassxc"]).arg(config::file(VAULT)).spawn();
                     }
                 });
@@ -518,21 +519,21 @@ impl App {
             ui.add_space(16.0);
             self.backup_card(ui, ctx, p);
             ui.add_space(16.0);
-            theme::section(ui, p, "Migration from the Keychain");
+            theme::section(ui, p, tr("Migration from the Keychain"));
             theme::card(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label("The previous version stored the passwords in the macOS Keychain. Import them into the vault: macOS may ask for permission for every item.");
+                ui.label(tr("The previous version stored the passwords in the macOS Keychain. Import them into the vault: macOS may ask for permission for every item."));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(unlocked, theme::primary(p, "📥  Import from the Keychain")).on_disabled_hover_text("Unlock the vault first").clicked() {
+                    if ui.add_enabled(unlocked, theme::primary(p, tr("📥  Import from the Keychain"))).on_disabled_hover_text(tr("Unlock the vault first")).clicked() {
                         self.authed(Then::Keychain);
                     }
                     if !self.migrated.is_empty()
-                        && ui.add(theme::danger_outline(p, format!("Remove the {} imported ones from the Keychain", self.migrated.len()))).clicked()
+                        && ui.add(theme::danger_outline(p, tf!("Remove the {} imported ones from the Keychain", self.migrated.len()))).clicked()
                     {
                         let k = self.migrated.iter().filter(|p| ops::keychain_delete(p)).count();
                         self.migrated.clear();
-                        self.say(format!("Removed from the Keychain: {k}."));
+                        self.say(tf!("Removed from the Keychain: {}.", k));
                     }
                 });
             });
@@ -540,50 +541,50 @@ impl App {
     }
 
     pub(super) fn backup_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: Pal) {
-        theme::section(ui, p, "Vault backup");
+        theme::section(ui, p, tr("Vault backup"));
         theme::card(p).show(ui, |ui| {
             ui.set_width(ui.available_width());
             let mut changed = false;
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Folder:").color(p.muted));
+                ui.label(RichText::new(tr("Folder:")).color(p.muted));
                 match &self.backup_cfg.dir {
                     Some(d) => ui.label(RichText::new(pretty_dir(d)).monospace().size(12.0)),
-                    None => ui.label(RichText::new("not set").color(p.warn)),
+                    None => ui.label(RichText::new(tr("not set")).color(p.warn)),
                 };
             });
             ui.horizontal(|ui| {
-                if ui.add(theme::btn("📁  Choose folder…")).clicked() {
+                if ui.add(theme::btn(tr("📁  Choose folder…"))).clicked() {
                     if let Some(d) = rfd::FileDialog::new().set_title("Vault backup folder").pick_folder() {
                         self.backup_cfg.dir = Some(d.to_string_lossy().into_owned());
                         changed = true;
                     }
                 }
                 if let Some(d) = self.backup_cfg.dir.clone() {
-                    if ui.add(theme::btn("Show in Finder")).clicked() {
+                    if ui.add(theme::btn(tr("Show in Finder"))).clicked() {
                         let _ = std::process::Command::new("open").arg(d).spawn();
                     }
                 }
                 if let Some(last) = self.backups.first().map(|b| b.path.clone()) {
-                    if ui.add(theme::btn("🔎  Check the latest")).on_hover_text("Restore test: extracts the backup and opens the vault with the master password").clicked() {
+                    if ui.add(theme::btn(tr("🔎  Check the latest"))).on_hover_text(tr("Restore test: extracts the backup and opens the vault with the master password")).clicked() {
                         self.spawn_verify(ctx, last, true);
                     }
                 }
-                let label = if self.backup_running { "Backup in progress…" } else { "💾  Back up now" };
+                let label = if self.backup_running { tr("Backup in progress…") } else { tr("💾  Back up now") };
                 if ui.add_enabled(self.backup_cfg.dir.is_some() && !self.backup_running, theme::primary(p, label)).clicked() {
                     self.start_backup(ctx, "manual", true);
                 }
             });
             ui.add_space(6.0);
-            changed |= ui.checkbox(&mut self.backup_cfg.auto, "Automatic backup after every change to the vault or the wallets").changed();
+            changed |= ui.checkbox(&mut self.backup_cfg.auto, tr("Automatic backup after every change to the vault or the wallets")).changed();
             ui.horizontal_wrapped(|ui| {
-                ui.label("Retention: keep the last");
+                ui.label(tr("Retention: keep the last"));
                 changed |= ui.add(egui::DragValue::new(&mut self.backup_cfg.keep).range(1..=1000)).changed();
-                ui.label("backups and delete the ones older than");
+                ui.label(tr("backups and delete the ones older than"));
                 changed |= ui.add(egui::DragValue::new(&mut self.backup_cfg.days).range(0..=3650)).changed();
-                ui.label("days (0 = never).");
+                ui.label(tr("days (0 = never)."));
             });
             ui.label(
-                RichText::new("Every backup is a YYYY-MM-DD_hh-mm-ss folder with two files: backup.zip (encrypted vault.kdbx, wallets, names, exclusions) and database.zip (a copy of all the known databases, except the excluded ones), plus manifest.json. Retention is applied at the next backup; the most recent one is never deleted.")
+                RichText::new(tr("Every backup is a YYYY-MM-DD_hh-mm-ss folder with two files: backup.zip (encrypted vault.kdbx, wallets, names, exclusions) and database.zip (a copy of all the known databases, except the excluded ones), plus manifest.json. Retention is applied at the next backup; the most recent one is never deleted."))
                     .size(12.0)
                     .color(p.muted),
             );
@@ -593,19 +594,19 @@ impl App {
             }
             if !self.backups.is_empty() {
                 ui.add_space(8.0);
-                ui.label(RichText::new(format!("Backups available: {}", self.backups.len())).strong());
+                ui.label(RichText::new(tf!("Backups available: {}", self.backups.len())).strong());
                 let mut restore = None;
                 for (i, b) in self.backups.iter().take(8).enumerate() {
                     if i > 0 {
                         ui.separator();
                     }
                     let chk = match &b.check {
-                        Some(c) if c.ok => format!("  ·  ✔ checked {}", fmt_time(c.when)),
-                        Some(c) => format!("  ·  ⚠ check failed: {}", c.detail),
-                        None => "  ·  not checked".to_string(),
+                        Some(c) if c.ok => tf!("  ·  ✔ checked {}", fmt_time(c.when)),
+                        Some(c) => tf!("  ·  ⚠ check failed: {}", c.detail),
+                        None => tr("  ·  not checked").to_string(),
                     };
-                    let sub = format!("{}  ·  {}{}{chk}", fmt_time(b.created), b.reason, if b.has_vault { "" } else { "  ·  no vault" });
-                    if theme::list_row(ui, p, "🗂", &b.name, &sub, "Restore…") {
+                    let sub = format!("{}  ·  {}{}{chk}", fmt_time(b.created), trs(&b.reason), if b.has_vault { "" } else { tr("  ·  no vault") });
+                    if theme::list_row(ui, p, "🗂", &b.name, &sub, tr("Restore…")) {
                         restore = Some(b.clone());
                     }
                 }

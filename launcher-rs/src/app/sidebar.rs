@@ -20,12 +20,12 @@ impl App {
         let review = self.rows.iter().filter(|r| !r.excluded() && !r.flags.is_empty()).count();
         let excl = self.rows.iter().filter(|r| r.excluded()).count();
         for (t, icon, label, badge) in [
-            (Tab::Open, "📂", "Open", Some(active)),
-            (Tab::Manage, "✨", "Cleanup and management", Some(review)),
-            (Tab::Excluded, "🚫", "Excluded", Some(excl)),
-            (Tab::Trash, "🗑", "Trash", Some(self.trash.len())),
-            (Tab::Search, "🔍", "Search entries", None),
-            (Tab::Tidy, "🧹", "Tidy up", Some(self.cleanup_issues())),
+            (Tab::Open, "📂", tr("Open"), Some(active)),
+            (Tab::Manage, "✨", tr("Cleanup and management"), Some(review)),
+            (Tab::Excluded, "🚫", tr("Excluded"), Some(excl)),
+            (Tab::Trash, "🗑", tr("Trash"), Some(self.trash.len())),
+            (Tab::Search, "🔍", tr("Search entries"), None),
+            (Tab::Tidy, "🧹", tr("Tidy up"), Some(self.cleanup_issues())),
         ] {
             if theme::nav_item(ui, p, icon, label, self.tab == t, badge).clicked() {
                 self.tab = t;
@@ -33,7 +33,7 @@ impl App {
         }
         ui.add_space(14.0);
         theme::section(ui, p, "Wallet");
-        if theme::nav_item(ui, p, "🏢", "Manage wallet", self.tab == Tab::Clients, Some(self.nodes.iter().filter(|n| !n.contains('/')).count())).clicked() {
+        if theme::nav_item(ui, p, "🏢", tr("Manage wallet"), self.tab == Tab::Clients, Some(self.nodes.iter().filter(|n| !n.contains('/')).count())).clicked() {
             self.tab = Tab::Clients;
         }
         let order = self.tree_order();
@@ -55,7 +55,7 @@ impl App {
             }
             let un = self.rows.iter().filter(|r| !r.excluded() && !self.assign.contains_key(&r.path) && !is_old_file(r)).count();
             let sel = self.tab == Tab::Open && self.client_filter == Some(ClientFilter::Unassigned);
-            if theme::tree_item(ui, p, "No wallet", 0, sel, un, None).0.clicked() {
+            if theme::tree_item(ui, p, tr("No wallet"), 0, sel, un, None).0.clicked() {
                 self.client_filter = Some(ClientFilter::Unassigned);
                 self.tab = Tab::Open;
             }
@@ -73,17 +73,32 @@ impl App {
 
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             // theme
-            let name = if theme::choice().is_none() { "Auto".to_string() } else { theme::active(ctx).name.to_string() };
-            ui.menu_button(RichText::new(format!("🎨  Theme: {name}")).color(p.muted).size(12.5), |ui| theme::preset_menu(ui, ctx))
+            let name = if theme::choice().is_none() { tr("Auto").to_string() } else { tr(theme::active(ctx).name).to_string() };
+            ui.menu_button(RichText::new(tf!("🎨  Theme: {}", name)).color(p.muted).size(12.5), |ui| theme::preset_menu(ui, ctx))
                 .response
-                .on_hover_text("Choose the app colors");
+                .on_hover_text(tr("Choose the app colors"));
+            let lang = match i18n::current() {
+                i18n::Choice::Auto => tr("Auto"),
+                i18n::Choice::English => "English",
+                i18n::Choice::Italian => "Italiano",
+            };
+            ui.menu_button(RichText::new(tf!("🌐  Language: {}", lang)).color(p.muted).size(12.5), |ui| {
+                for (c, label) in [(i18n::Choice::Auto, tr("Auto")), (i18n::Choice::English, "English"), (i18n::Choice::Italian, "Italiano")] {
+                    if ui.selectable_label(i18n::current() == c, label).clicked() {
+                        i18n::apply(c, true);
+                        ui.close_menu();
+                    }
+                }
+            })
+            .response
+            .on_hover_text(tr("Choose the language"));
             ui.add_space(8.0);
             let w = ui.available_width();
             let busy = self.scanning || self.refreshing;
-            let label = if busy { "Searching…" } else { "🔄  Refresh" };
+            let label = if busy { tr("Searching…") } else { tr("🔄  Refresh") };
             if ui
                 .add_enabled(!busy, theme::btn(label).min_size(egui::vec2(w, 32.0)))
-                .on_hover_text("Full search, cleanup of references to missing files and orphan passwords")
+                .on_hover_text(tr("Full search, cleanup of references to missing files and orphan passwords"))
                 .clicked()
             {
                 let (tx, v, c) = (self.tx.clone(), self.vault.clone(), ctx.clone());
@@ -105,23 +120,23 @@ impl App {
                     .inner_margin(Margin::same(12))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(RichText::new(format!("⬆  Version {} available", r.version)).strong().color(p.accent_text))
-                            .on_hover_text(format!("Running: {}  ·  published: {}", update::VERSION, r.date));
+                        ui.label(RichText::new(tf!("⬆  Version {} available", r.version)).strong().color(p.accent_text))
+                            .on_hover_text(tf!("Running: {}  ·  published: {}", update::VERSION, r.date));
                         if !r.notes.is_empty() {
                             ui.label(RichText::new(&r.notes).size(11.5).color(p.muted));
                         }
                         ui.add_space(4.0);
                         let w = ui.available_width();
-                        let label = if self.updating { "Updating…" } else { "Update and restart" };
+                        let label = if self.updating { tr("Updating…") } else { tr("Update and restart") };
                         if ui.add_enabled(!self.updating, theme::primary(p, label).min_size(egui::vec2(w, 28.0))).clicked() {
                             self.start_update(ctx);
                         }
                     });
             } else {
-                let label = if self.checking_update { "Checking for updates…".to_string() } else { "Check for updates".to_string() };
+                let label = if self.checking_update { tr("Checking for updates…").to_string() } else { tr("Check for updates").to_string() };
                 if ui
                     .add_enabled(!self.checking_update, egui::Button::new(RichText::new(label).size(12.0).color(p.muted)).frame(false))
-                    .on_hover_text(format!("Source: {}", update::source()))
+                    .on_hover_text(tf!("Source: {}", update::source()))
                     .clicked()
                 {
                     self.check_update(ctx, true);
@@ -136,18 +151,18 @@ impl App {
             theme::card(p).inner_margin(Margin::same(12)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let (icon, title, col) = if unlocked {
-                    ("🔓", "Vault unlocked", p.ok)
+                    ("🔓", tr("Vault unlocked"), p.ok)
                 } else if self.skip_vault {
-                    ("🔒", "Vault not in use", p.muted)
+                    ("🔒", tr("Vault not in use"), p.muted)
                 } else {
-                    ("🔒", "Vault locked", p.warn)
+                    ("🔒", tr("Vault locked"), p.warn)
                 };
                 ui.horizontal(|ui| {
                     crate::icons::show(ui, icon, 20.0);
                     ui.vertical(|ui| {
                         ui.label(RichText::new(title).strong().color(col));
                         ui.label(
-                            RichText::new(if unlocked { plural(n, "saved password", "saved passwords") } else { "Master password required".into() })
+                            RichText::new(if unlocked { plural(n, "saved password", "saved passwords") } else { tr("Master password required").into() })
                                 .size(11.5)
                                 .color(p.muted),
                         );
@@ -156,10 +171,10 @@ impl App {
                 ui.add_space(6.0);
                 let w = ui.available_width();
                 if unlocked {
-                    if ui.add(theme::btn("Lock now").min_size(egui::vec2(w, 28.0))).clicked() {
+                    if ui.add(theme::btn(tr("Lock now")).min_size(egui::vec2(w, 28.0))).clicked() {
                         self.lock_now(ctx);
                     }
-                } else if ui.add(theme::primary(p, "Unlock…").min_size(egui::vec2(w, 28.0))).clicked() {
+                } else if ui.add(theme::primary(p, tr("Unlock…")).min_size(egui::vec2(w, 28.0))).clicked() {
                     self.open_vault_modal();
                 }
             });
@@ -169,10 +184,10 @@ impl App {
                 self.tab = Tab::Vault;
             }
             let issues = self.health.as_ref().map(|h| h.reused.iter().map(Vec::len).sum::<usize>() + h.weak.len() + h.expired.len());
-            if theme::nav_item(ui, p, "🛡", "Password health", self.tab == Tab::Health, issues).clicked() {
+            if theme::nav_item(ui, p, "🛡", tr("Password health"), self.tab == Tab::Health, issues).clicked() {
                 self.tab = Tab::Health;
             }
-            theme::section(ui, p, "Security");
+            theme::section(ui, p, tr("Security"));
             self.nav_bottom_h = ui.min_rect().height();
         });
     }
@@ -186,14 +201,14 @@ impl App {
                 ui.add(egui::Label::new(RichText::new(m).color(if bad { p.danger } else { p.muted })).truncate());
             }
             if let Some((dst, old)) = self.undo_rename.clone() {
-                if ui.add(egui::Button::new(RichText::new(format!("↶ Undo rename ({old})")).color(p.accent)).frame(false)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(tf!("↶ Undo rename ({})", old)).color(p.accent)).frame(false)).clicked() {
                     self.undo_rename = None;
                     self.start_rename(ctx, dst, old, false, true, true);
                 }
             }
             if self.scanning || self.refreshing {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new("Looking for databases…").color(p.muted).size(12.0));
+                    ui.label(RichText::new(tr("Looking for databases…")).color(p.muted).size(12.0));
                     ui.spinner();
                 });
             }

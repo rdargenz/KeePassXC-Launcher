@@ -4,6 +4,7 @@
 //! The sha256 alone is not enough: anyone who can write to the release folder can also change latest.json.
 //! Source: a folder (even on OneDrive) or an https URL with `latest.json` and the app zip,
 //! published by build-app.sh. It can be changed in "update.json" in the app folder: {"source": "..."}.
+use crate::i18n::tr;
 use crate::config;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -35,14 +36,14 @@ fn verify_with(pubkey_b64: &str, r: &Release) -> Result<(), String> {
     use base64::Engine;
     use ed25519_dalek::{Signature, Verifier, VerifyingKey};
     let b64 = base64::engine::general_purpose::STANDARD;
-    let pk: [u8; 32] = b64.decode(pubkey_b64.trim()).ok().and_then(|v| v.try_into().ok()).ok_or("invalid public key")?;
-    let vk = VerifyingKey::from_bytes(&pk).map_err(|_| "invalid public key")?;
+    let pk: [u8; 32] = b64.decode(pubkey_b64.trim()).ok().and_then(|v| v.try_into().ok()).ok_or(tr("invalid public key"))?;
+    let vk = VerifyingKey::from_bytes(&pk).map_err(|_| tr("invalid public key"))?;
     if r.signature.trim().is_empty() {
-        return Err("Update rejected: the release is not signed.".into());
+        return Err(tr("Update rejected: the release is not signed.").into());
     }
-    let sig = b64.decode(r.signature.trim()).ok().and_then(|v| Signature::from_slice(&v).ok()).ok_or("Update rejected: unreadable signature.")?;
+    let sig = b64.decode(r.signature.trim()).ok().and_then(|v| Signature::from_slice(&v).ok()).ok_or(tr("Update rejected: unreadable signature."))?;
     vk.verify(crate::sigmsg::message(&r.version, &r.sha256).as_bytes(), &sig)
-        .map_err(|_| "Update rejected: the signature does not match (package not published by the maintainer or tampered with).".to_string())
+        .map_err(|_| tr("Update rejected: the signature does not match (package not published by the maintainer or tampered with).").to_string())
 }
 pub fn verify(r: &Release) -> Result<(), String> {
     verify_with(PUBKEY, r)
@@ -68,7 +69,7 @@ fn safe_name(n: &str) -> bool {
 
 fn fetch(src: &str, name: &str) -> Result<Vec<u8>, String> {
     if !safe_name(name) {
-        return Err(format!("unsafe file name in the release: {name}"));
+        return Err(tf!("unsafe file name in the release: {}", name));
     }
     if src.starts_with("https://") || src.starts_with("http://") {
         let url = format!("{}/{}", src.trim_end_matches('/'), name.replace(' ', "%20"));
@@ -78,7 +79,7 @@ fn fetch(src: &str, name: &str) -> Result<Vec<u8>, String> {
         }
         let o = Command::new("curl").args(args).arg(&url).output().map_err(|e| e.to_string())?;
         if !o.status.success() {
-            return Err(format!("download failed ({})", String::from_utf8_lossy(&o.stderr).trim()));
+            return Err(tf!("download failed ({})", String::from_utf8_lossy(&o.stderr).trim()));
         }
         Ok(o.stdout)
     } else {
@@ -97,7 +98,7 @@ pub fn newer(a: &str, b: &str) -> bool {
 /// Ok(Some) if there is a newer version than the one running.
 pub fn check() -> Result<Option<Release>, String> {
     let b = fetch(&source(), "latest.json")?;
-    let r: Release = serde_json::from_slice(&b).map_err(|e| format!("invalid latest.json: {e}"))?;
+    let r: Release = serde_json::from_slice(&b).map_err(|e| tf!("invalid latest.json: {}", e))?;
     if !newer(&r.version, VERSION) {
         return Ok(None);
     }
@@ -114,13 +115,13 @@ pub fn current_bundle() -> Option<PathBuf> {
 
 /// Downloads and verifies the new bundle in a staging folder. Returns the path of the new .app.
 pub fn prepare(r: &Release) -> Result<PathBuf, String> {
-    current_bundle().ok_or("Updating is only possible from the installed app.")?;
+    current_bundle().ok_or(tr("Updating is only possible from the installed app."))?;
     verify(r)?;
     let file = if r.file.is_empty() { ZIP } else { r.file.as_str() };
     let data = fetch(&source(), file)?;
     let got: String = Sha256::digest(&data).iter().map(|b| format!("{:02x}", b)).collect();
     if !got.eq_ignore_ascii_case(r.sha256.trim()) {
-        return Err("The downloaded package does not match (different sha256): update cancelled.".into());
+        return Err(tr("The downloaded package does not match (different sha256): update cancelled.").into());
     }
     let stage = config::file("update");
     let _ = std::fs::remove_dir_all(&stage);
@@ -131,11 +132,11 @@ pub fn prepare(r: &Release) -> Result<PathBuf, String> {
     let _ = std::fs::remove_file(&zip);
     let app = stage.join("KeePassXC Launcher.app");
     if !ok || !app.join("Contents/MacOS/keepassxc-launcher").is_file() {
-        return Err("The package does not contain the app.".into());
+        return Err(tr("The package does not contain the app.").into());
     }
     let plist = std::fs::read_to_string(app.join("Contents/Info.plist")).unwrap_or_default();
     if !plist.contains(&format!("<string>{}</string>", r.version)) {
-        return Err("The version in the package does not match latest.json.".into());
+        return Err(tr("The version in the package does not match latest.json.").into());
     }
     Ok(app)
 }
@@ -143,7 +144,7 @@ pub fn prepare(r: &Release) -> Result<PathBuf, String> {
 /// Starts a separate script that waits for the app to close, replaces the bundle and reopens it.
 /// After this call the caller must terminate the process.
 pub fn apply_and_restart(new_app: &Path) -> Result<(), String> {
-    let bundle = current_bundle().ok_or("Updating is only possible from the installed app.")?;
+    let bundle = current_bundle().ok_or(tr("Updating is only possible from the installed app."))?;
     let script = config::file("update.sh");
     let body = r#"#!/bin/bash
 PID="$1"; NEW="$2"; APP="$3"; LOG="$4"
@@ -172,7 +173,7 @@ open "$APP"
         .stderr(Stdio::null())
         .process_group(0) // sopravvive alla chiusura dell'app
         .spawn()
-        .map_err(|e| format!("Cannot start the update: {e}"))?;
+        .map_err(|e| tf!("Cannot start the update: {}", e))?;
     config::log(&format!("update {} -> restart", VERSION));
     Ok(())
 }

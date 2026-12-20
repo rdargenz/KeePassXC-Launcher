@@ -2,6 +2,7 @@
 //! ("YYYY-MM-DD_hh-mm-ss") with backup.zip (vault.kdbx and app state), database.zip (a copy of every known .kdbx) and manifest.json, plus a retention policy.
 //! Older backups have loose files: restore still reads them.
 //! Cleanup only touches the subfolders created here (name in this format and a manifest present).
+use crate::i18n::tr;
 use crate::config::{self, now};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -153,7 +154,7 @@ fn run_locked(reason: &str, retention: bool) -> Result<Option<PathBuf>, String> 
     let Some(dir) = s.dir.clone().filter(|d| !d.is_empty()) else { return Ok(None) };
     let root = Path::new(&dir);
     if !root.is_dir() {
-        return Err(format!("The backup folder does not exist: {dir}"));
+        return Err(tf!("The backup folder does not exist: {}", dir));
     }
     let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
     let mut target = root.join(&stamp);
@@ -164,7 +165,7 @@ fn run_locked(reason: &str, retention: bool) -> Result<Option<PathBuf>, String> 
     }
     let tmp = root.join(format!(".{}.tmp", target.file_name().unwrap().to_string_lossy()));
     let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp).map_err(|e| format!("Cannot create the backup: {e}"))?;
+    std::fs::create_dir_all(&tmp).map_err(|e| tf!("Cannot create the backup: {}", e))?;
     let _guard = TmpGuard(tmp.clone());
     let staging = tmp.join("files");
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
@@ -219,7 +220,7 @@ fn run_locked(reason: &str, retention: bool) -> Result<Option<PathBuf>, String> 
         let ok = std::process::Command::new("ditto").args(["-c", "-k"]).arg(src).arg(&zip).status().map(|s| s.success()).unwrap_or(false);
         let _ = std::fs::remove_dir_all(src);
         if !ok || !zip.is_file() {
-            return Err(format!("Cannot create {name}."));
+            return Err(tf!("Cannot create {}.", name));
         }
         let _ = std::fs::set_permissions(&zip, std::fs::Permissions::from_mode(0o600));
         Ok(())
@@ -231,7 +232,7 @@ fn run_locked(reason: &str, retention: bool) -> Result<Option<PathBuf>, String> 
     let m = Manifest { app: "KeePassXC Launcher".into(), version: crate::update::VERSION.into(), created: now(), reason: reason.into(), files: copied, databases: dbs.clone() };
     config::write_private(&tmp.join("manifest.json"), &serde_json::to_vec_pretty(&m).unwrap()).map_err(|e| e.to_string())?;
     // the backup only appears when it is complete
-    std::fs::rename(&tmp, &target).map_err(|e| format!("Cannot complete the backup: {e}"))?;
+    std::fs::rename(&tmp, &target).map_err(|e| tf!("Cannot complete the backup: {}", e))?;
     LAST_BACKUP.store(now(), Ordering::SeqCst);
     let removed = if retention { prune(&dir, &s) } else { 0 };
     config::log(&format!("backup {} ({reason}); retention: {removed} removed; {} databases copied ({} files), {skipped} skipped", target.display(), dbs.len(), by_hash.len()));
@@ -269,7 +270,7 @@ pub fn restore(b: &Path) -> Result<usize, String> {
         let ok = std::process::Command::new("ditto").args(["-x", "-k"]).arg(b.join(ZIP)).arg(&x).status().map(|s| s.success()).unwrap_or(false);
         if !ok {
             let _ = std::fs::remove_dir_all(&x);
-            return Err("Cannot extract the backup zip.".into());
+            return Err(tr("Cannot extract the backup zip.").into());
         }
         Some(x)
     } else {
@@ -315,15 +316,15 @@ pub fn restore_databases(b: &Path, dest: &DbDest) -> Result<(usize, usize), Stri
     let _g = RUN.lock().unwrap_or_else(|e| e.into_inner());
     let m: Manifest = serde_json::from_slice(&std::fs::read(b.join("manifest.json")).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     if m.databases.is_empty() {
-        return Err("This backup does not contain any databases.".into());
+        return Err(tr("This backup does not contain any databases.").into());
     }
     if matches!(dest, DbDest::Originals) && crate::merge::kpx_busy() {
-        return Err("Quit KeePassXC before restoring the databases.".into());
+        return Err(tr("Quit KeePassXC before restoring the databases.").into());
     }
     // the databases are in database.zip, or inside backup.zip in older backups
     let zip = if b.join(DB_ZIP).is_file() { b.join(DB_ZIP) } else { b.join(ZIP) };
     if !zip.is_file() {
-        return Err("The file with the database copies is missing.".into());
+        return Err(tr("The file with the database copies is missing.").into());
     }
     let x = config::file("restore-db.tmp");
     let _ = std::fs::remove_dir_all(&x);
@@ -331,7 +332,7 @@ pub fn restore_databases(b: &Path, dest: &DbDest) -> Result<(usize, usize), Stri
     let r = (|| -> Result<(usize, usize), String> {
         let ok = std::process::Command::new("ditto").args(["-x", "-k"]).arg(&zip).arg(&x).status().map(|s| s.success()).unwrap_or(false);
         if !ok {
-            return Err("Cannot extract the databases zip.".into());
+            return Err(tr("Cannot extract the databases zip.").into());
         }
         let (mut done, mut skipped) = (0, 0);
         let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
@@ -482,12 +483,12 @@ pub fn verify(b: &Path, open_vault: impl Fn(&Path) -> Result<usize, String>) -> 
         let dir = if b.join(ZIP).is_file() {
             let ok = std::process::Command::new("ditto").args(["-x", "-k"]).arg(b.join(ZIP)).arg(&x).status().map(|s| s.success()).unwrap_or(false);
             if !ok {
-                return Err("the zip cannot be extracted".into());
+                return Err(tr("the zip cannot be extracted").into());
             }
             if b.join(DB_ZIP).is_file() {
                 let ok = std::process::Command::new("ditto").args(["-x", "-k"]).arg(b.join(DB_ZIP)).arg(&x).status().map(|s| s.success()).unwrap_or(false);
                 if !ok {
-                    return Err("the databases zip cannot be extracted".into());
+                    return Err(tr("the databases zip cannot be extracted").into());
                 }
             }
             x.clone()
@@ -496,21 +497,21 @@ pub fn verify(b: &Path, open_vault: impl Fn(&Path) -> Result<usize, String>) -> 
         };
         for f in &m.files {
             let p = dir.join(f);
-            let data = std::fs::read(&p).map_err(|_| format!("{f} is missing"))?;
+            let data = std::fs::read(&p).map_err(|_| tf!("{} is missing", f))?;
             if f.ends_with(".json") && serde_json::from_slice::<serde_json::Value>(&data).is_err() {
-                return Err(format!("{f} is not readable"));
+                return Err(tf!("{} is not readable", f));
             }
         }
         for (orig, entry) in &m.databases {
             if !dir.join(entry).is_file() {
-                return Err(format!("the copy of {} is missing", crate::scan::basename(orig)));
+                return Err(tf!("the copy of {} is missing", crate::scan::basename(orig)));
             }
         }
         if m.files.iter().any(|f| f == config::VAULT) {
             let n = open_vault(&dir.join(config::VAULT))?;
-            Ok(format!("vault opened, {n} passwords; {} files", m.files.len()))
+            Ok(tf!("vault opened, {} passwords; {} files", n, m.files.len()))
         } else {
-            Ok(format!("{} files, no vault", m.files.len()))
+            Ok(tf!("{} files, no vault", m.files.len()))
         }
     })();
     let _ = std::fs::remove_dir_all(&x);

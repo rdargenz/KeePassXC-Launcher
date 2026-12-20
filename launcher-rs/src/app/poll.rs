@@ -15,7 +15,7 @@ impl App {
                     let done = clients::apply_rules(&paths);
                     if !done.is_empty() {
                         self.reload_clients();
-                        self.say(format!("Wallet rules: {} assigned.", plural(done.len(), "database", "databases")));
+                        self.say(tf!("Wallet rules: {} assigned.", plural(done.len(), "database", "databases")));
                         self.place_in_vault(ctx, done);
                     }
                     if self.unlocked() && self.index.is_none() {
@@ -24,7 +24,7 @@ impl App {
                 }
                 Msg::Scanned(n) => {
                     self.scanning = false;
-                    self.say(format!("Search finished: {} found.", plural(n, "database", "databases")));
+                    self.say(tf!("Search finished: {} found.", plural(n, "database", "databases")));
                     self.refresh(ctx);
                 }
                 Msg::VaultReady(r) => {
@@ -56,7 +56,7 @@ impl App {
                     let then = match &mut self.modal {
                         Modal::Reauth { then, .. } if ok => Some(then.clone()),
                         Modal::Reauth { pw, err, .. } => {
-                            *err = "Wrong master password.".into();
+                            *err = tr("Wrong master password.").into();
                             pw.clear();
                             None
                         }
@@ -73,19 +73,19 @@ impl App {
                     match r {
                         Ok(Some(rel)) => {
                             if manual || self.update.as_ref().map(|u| u.version != rel.version).unwrap_or(true) {
-                                self.say(format!("Version {} is available (running {}).", rel.version, update::VERSION));
+                                self.say(tf!("Version {} is available (running {}).", rel.version, update::VERSION));
                             }
                             self.update = Some(rel);
                         }
                         Ok(None) => {
                             self.update = None;
                             if manual {
-                                self.say(format!("You already have the latest version ({}).", update::VERSION));
+                                self.say(tf!("You already have the latest version ({}).", update::VERSION));
                             }
                         }
                         Err(e) => {
                             if manual {
-                                self.fail(format!("Update check failed: {e}"));
+                                self.fail(tf!("Update check failed: {}", e));
                             }
                             config::log(&format!("update check: {e}"));
                         }
@@ -111,21 +111,21 @@ impl App {
                 Msg::Restored(r) => {
                     match r {
                         Ok(k) => {
-                            self.say(format!("Backup restored ({k} files). Unlock the vault."));
+                            self.say(tf!("Backup restored ({} files). Unlock the vault.", k));
                             if Vault::exists() {
                                 self.modal = Modal::Unlock { pw: String::new(), err: String::new() };
                                 self.focus_pending = true;
                             }
                         }
-                        Err(e) => self.fail(format!("Restore failed: {e}")),
+                        Err(e) => self.fail(tf!("Restore failed: {}", e)),
                     }
                     self.refresh(ctx);
                 }
                 Msg::RestoredDb(r) => {
                     match r {
-                        Ok((d, 0)) => self.say(format!("{} restored.", plural(d, "database", "databases"))),
-                        Ok((d, s)) => self.fail(format!("{} restored, {s} skipped (missing path, file already present or no safety copy).", plural(d, "database", "databases"))),
-                        Err(e) => self.fail(format!("Database restore failed: {e}")),
+                        Ok((d, 0)) => self.say(tf!("{} restored.", plural(d, "database", "databases"))),
+                        Ok((d, s)) => self.fail(tf!("{} restored, {} skipped (missing path, file already present or no safety copy).", plural(d, "database", "databases"), s)),
+                        Err(e) => self.fail(tf!("Database restore failed: {}", e)),
                     }
                     self.refresh(ctx);
                     self.drop_index();
@@ -145,10 +145,10 @@ impl App {
                     match r {
                         Ok(d) => {
                             if manual {
-                                self.say(format!("Backup verified: {d}."));
+                                self.say(tf!("Backup verified: {}.", d));
                             }
                         }
-                        Err(e) => self.fail(format!("Backup check failed: {e}")),
+                        Err(e) => self.fail(tf!("Backup check failed: {}", e)),
                     }
                 }
                 Msg::Hotkey => {
@@ -162,7 +162,7 @@ impl App {
                 }
                 Msg::Placed(r) => {
                     if let Err(e) = r {
-                        self.fail(format!("Vault not reorganized by wallet: {e}"));
+                        self.fail(tf!("Vault not reorganized by wallet: {}", e));
                     }
                 }
                 Msg::BackupDone(r, manual) => {
@@ -170,26 +170,26 @@ impl App {
                     match r {
                         Ok(Some(p)) => {
                             if manual {
-                                self.say(format!("Backup created: {}.", p.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default()));
+                                self.say(tf!("Backup created: {}.", p.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default()));
                             }
                             // restore test right after every backup
                             self.spawn_verify(ctx, p, false);
                         }
                         Ok(None) => {
                             if manual {
-                                self.fail("Choose the backup folder first (Vault tab).");
+                                self.fail(tr("Choose the backup folder first (Vault tab)."));
                             }
                         }
-                        Err(e) => self.fail(format!("Backup failed: {e}")),
+                        Err(e) => self.fail(tf!("Backup failed: {}", e)),
                     }
                     self.reload_backups();
                 }
                 Msg::Removed(r) => {
                     match r {
-                        Ok(0) => self.say("No saved password for the chosen databases."),
+                        Ok(0) => self.say(tr("No saved password for the chosen databases.")),
                         Ok(k) => {
                             config::log(&format!("removed {k} passwords from the vault"));
-                            self.say(format!("Passwords removed from the vault: {k}."));
+                            self.say(tf!("Passwords removed from the vault: {}.", k));
                         }
                         Err(e) => self.fail(e),
                     }
@@ -202,7 +202,7 @@ impl App {
                             if matches!(self.modal, Modal::ChangeMaster { .. }) {
                                 self.modal = Modal::None;
                             }
-                            self.say("Master password changed.");
+                            self.say(tr("Master password changed."));
                         }
                         Err(e) => match &mut self.modal {
                             Modal::ChangeMaster { err, .. } => *err = e,
@@ -217,9 +217,9 @@ impl App {
                         }
                         Ok(RenameOutcome::Done { dst, warn }) => {
                             if undo {
-                                self.status = (format!("Name restored: {}.{}", basename(&dst), warn), false);
+                                self.status = (tf!("Name restored: {}.{}", basename(&dst), warn), false);
                             } else {
-                                self.status = (format!("Renamed to {}.{}", basename(&dst), warn), false);
+                                self.status = (tf!("Renamed to {}.{}", basename(&dst), warn), false);
                                 self.undo_rename = Some((dst.clone(), basename(&src)));
                             }
                             self.sel.clear();
@@ -264,10 +264,10 @@ impl App {
                                     }
                                 }
                                 Ok(false) => {
-                                    *err = "Wrong password: it does not open this database.".into();
+                                    *err = tr("Wrong password: it does not open this database.").into();
                                     pw.clear();
                                 }
-                                Err(e) => *err = format!("Cannot read the file: {e}"),
+                                Err(e) => *err = tf!("Cannot read the file: {}", e),
                             }
                         }
                     }
@@ -283,16 +283,16 @@ impl App {
                     }
                     let mut parts = Vec::new();
                     if saved > 0 {
-                        parts.push(format!("Password saved in the vault for {}.", plural(saved, "database", "databases")));
+                        parts.push(tf!("Password saved in the vault for {}.", plural(saved, "database", "databases")));
                         if unverified {
-                            parts.push("Saved without verification.".into());
+                            parts.push(tr("Saved without verification.").into());
                         }
                     }
                     if !failed.is_empty() {
-                        parts.push(format!("Does not open the database, so not saved: {}.", failed.join(", ")));
+                        parts.push(tf!("Does not open the database, so not saved: {}.", failed.join(", ")));
                     }
                     if !errors.is_empty() {
-                        parts.push(format!("Cannot read: {}.", errors.join(", ")));
+                        parts.push(tf!("Cannot read: {}.", errors.join(", ")));
                     }
                     let bad = !failed.is_empty() || !errors.is_empty();
                     self.status = (parts.join(" "), bad);
@@ -305,6 +305,17 @@ impl App {
                             Err(e) => {
                                 *changes = Some(vec![]);
                                 *err = e;
+                            }
+                        }
+                    }
+                }
+                Msg::TransferGroups(d, r) => {
+                    if let Modal::Transfer { groups, dest, .. } = &mut self.modal {
+                        if *dest == d {
+                            groups.loading = false;
+                            match r {
+                                Ok(l) => groups.list = l,
+                                Err(e) => groups.err = e,
                             }
                         }
                     }
@@ -327,10 +338,10 @@ impl App {
                 },
                 Msg::KpxClosed(ok) => {
                     if let Modal::Transfer { err, .. } = &mut self.modal {
-                        *err = if ok { String::new() } else { "KeePassXC did not quit (maybe it has unsaved changes): close it by hand.".into() };
+                        *err = if ok { String::new() } else { tr("KeePassXC did not quit (maybe it has unsaved changes): close it by hand.").into() };
                     }
                     if let Modal::Merge { err, .. } = &mut self.modal {
-                        *err = if ok { String::new() } else { "KeePassXC did not quit (maybe it has unsaved changes): close it by hand.".into() };
+                        *err = if ok { String::new() } else { tr("KeePassXC did not quit (maybe it has unsaved changes): close it by hand.").into() };
                     }
                 }
                 Msg::Merged(r) => {
@@ -340,7 +351,7 @@ impl App {
                         match r {
                             Ok((msg, backup)) => {
                                 let name = backup.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
-                                let done = format!("Merge completed in {}: {msg}. Safety copy: {name}.", basename(&paths[*target]));
+                                let done = tf!("Merge completed in {}: {}. Safety copy: {}.", basename(&paths[*target]), msg, name);
                                 again = Some((paths.clone(), pws.iter().map(|p| p.to_string()).collect::<Vec<_>>(), done));
                             }
                             Err(e) => *err = e,
@@ -356,7 +367,7 @@ impl App {
                 }
                 Msg::Compare(r, paths) => match r {
                     Ok(CmpRes::Done(c, pws)) => {
-                        if !self.status.1 && self.status.0.starts_with("Comparing") {
+                        if !self.status.1 && self.status.0 == tr("Comparing…") {
                             self.status = (String::new(), false);
                         }
                         if std::mem::take(&mut self.merge_direct) {
@@ -384,7 +395,7 @@ impl App {
                     }
                 },
                 Msg::Orphans(removed, orph) => {
-                    self.say(format!("Refreshed: {} removed from the lists.", plural(removed, "reference", "references")));
+                    self.say(tf!("Refreshed: {} removed from the lists.", plural(removed, "reference", "references")));
                     if !orph.is_empty() {
                         self.modal = Modal::Orphans(orph);
                     }
@@ -392,7 +403,7 @@ impl App {
                     self.refresh(ctx);
                 }
                 Msg::Migrated(n, paths) => {
-                    self.say(format!("Imported {} from the Keychain.", plural(n, "password", "passwords")));
+                    self.say(tf!("Imported {} from the Keychain.", plural(n, "password", "passwords")));
                     self.migrated = paths;
                     self.refresh(ctx);
                 }

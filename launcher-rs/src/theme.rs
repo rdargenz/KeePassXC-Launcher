@@ -1,4 +1,5 @@
 //! Visual theme: light/dark palette (follows macOS), widget style and reusable components.
+use crate::i18n::tr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use eframe::egui::{
     self, Align2, Button, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Frame, Id, Margin, Modal, Rect, Response,
@@ -290,7 +291,7 @@ pub fn preset_menu(ui: &mut Ui, ctx: &egui::Context) {
         resp.clicked()
     };
     let (l, d) = (&PRESETS[AUTO_LIGHT].pal, &PRESETS[AUTO_DARK].pal);
-    if row(ui, "Auto (follows macOS)", [l.bg, d.bg, l.accent, d.accent], cur.is_none()) {
+    if row(ui, tr("Auto (follows macOS)"), [l.bg, d.bg, l.accent, d.accent], cur.is_none()) {
         apply(ctx, None, true);
         ui.close_menu();
     }
@@ -300,7 +301,7 @@ pub fn preset_menu(ui: &mut Ui, ctx: &egui::Context) {
             ui.separator();
         }
         let q = &pr.pal;
-        if row(ui, pr.name, [q.bg, q.card, q.accent, q.text], cur == Some(i)) {
+        if row(ui, tr(pr.name), [q.bg, q.card, q.accent, q.text], cur == Some(i)) {
             apply(ctx, Some(i), true);
             ui.close_menu();
         }
@@ -418,7 +419,7 @@ pub fn chevron(ui: &mut Ui, p: Pal, open: bool) -> Response {
         ui.painter().rect_filled(rect, CornerRadius::same(5), p.hover);
     }
     paint_chevron(ui.painter(), rect.center(), open, if resp.hovered() { p.text } else { p.muted });
-    resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if open { "Collapse" } else { "Expand" })
+    resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if open { tr("Collapse") } else { tr("Expand") })
 }
 
 /// Wallet tree item in the sidebar. `chevron`: Some(open) if the node has children.

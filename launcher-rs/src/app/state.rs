@@ -73,6 +73,11 @@ impl App {
         a.refresh(&cc.egui_ctx);
         a.scan(&cc.egui_ctx);
         a.check_update(&cc.egui_ctx, false);
+        // lock the vault when the screen locks or the Mac sleeps
+        {
+            let c = cc.egui_ctx.clone();
+            crate::syslock::spawn(a.vault.clone(), move || c.request_repaint());
+        }
         // global hotkey ⌥⌘K: brings the app to the front with quick open
         if let Ok(m) = GlobalHotKeyManager::new() {
             if m.register(HotKey::new(Some(Modifiers::SUPER | Modifiers::ALT), Code::KeyK)).is_ok() {
@@ -147,7 +152,7 @@ impl App {
         if self.unlocked() {
             return true;
         }
-        self.fail("The vault is locked: unlock it with the master password.");
+        self.fail(tr("The vault is locked: unlock it with the master password."));
         self.modal = if Vault::exists() {
             Modal::Unlock { pw: String::new(), err: String::new() }
         } else {
@@ -176,7 +181,7 @@ impl App {
                     Some(pw) => {
                         self.modal = Modal::ShowPw { name: basename(&p), pw, until: Instant::now() + Duration::from_secs(30) }
                     }
-                    None => self.fail("There is no saved password for this database."),
+                    None => self.fail(tr("There is no saved password for this database.")),
                 }
             }
             Then::Copy(p) => {
@@ -188,9 +193,9 @@ impl App {
                             std::thread::sleep(Duration::from_secs(30));
                             ops::clear_clip_if(&pw);
                         });
-                        self.say("Password copied. The clipboard is cleared in 30 seconds.");
+                        self.say(tr("Password copied. The clipboard is cleared in 30 seconds."));
                     }
-                    None => self.fail("There is no saved password for this database."),
+                    None => self.fail(tr("There is no saved password for this database.")),
                 }
             }
             Then::Export(xlsx, inc) => self.do_export(xlsx, inc),
@@ -204,7 +209,7 @@ impl App {
     pub(super) fn do_export(&mut self, xlsx: bool, inc: bool) {
         let paths = if self.sel.is_empty() { self.rows.iter().filter(|r| !r.excluded()).map(|r| r.path.clone()).collect() } else { self.selected_paths() };
         let ext = if xlsx { "xlsx" } else { "csv" };
-        let name = format!("KeePass databases {}.{}", chrono::Local::now().format("%Y-%m-%d"), ext);
+        let name = tf!("KeePass databases {}.{}", chrono::Local::now().format("%Y-%m-%d"), ext);
         let dl = home().join("Downloads");
         let Some(dest) = rfd::FileDialog::new().set_title("Save the list of databases with passwords").set_file_name(&name).set_directory(dl).add_filter(ext, &[ext]).save_file() else {
             return;
@@ -226,12 +231,12 @@ impl App {
             ops::export_rows(&paths, &v, inc)
         };
         if rows.is_empty() {
-            return self.fail("None of the chosen databases has a saved password: there is nothing to export.");
+            return self.fail(tr("None of the chosen databases has a saved password: there is nothing to export."));
         }
         match ops::write_export(dest, &rows, xlsx) {
             Ok(()) => {
                 config::log(&format!("exported {} databases ({} with a password) to {}", rows.len(), k, basename(dest)));
-                self.say(format!("Exported {} to {}: {} with a password.", plural(rows.len(), "database", "databases"), basename(dest), k));
+                self.say(tf!("Exported {} to {}: {} with a password.", plural(rows.len(), "database", "databases"), basename(dest), k));
                 let _ = std::process::Command::new("open").args(["-R", dest]).spawn();
             }
             Err(e) => self.fail(e),
@@ -241,7 +246,7 @@ impl App {
     pub(super) fn import_keychain(&mut self) {
         let paths: Vec<String> = self.rows.iter().map(|r| r.path.clone()).collect();
         let (tx, v) = (self.tx.clone(), self.vault.clone());
-        self.say("Importing from the Keychain: macOS may ask for permission for every item.");
+        self.say(tr("Importing from the Keychain: macOS may ask for permission for every item."));
         std::thread::spawn(move || {
             let mut found = Vec::new();
             for p in paths {
@@ -269,7 +274,7 @@ impl App {
             paths.iter().filter_map(|p| v.get(p).map(|s| (p.clone(), s))).collect()
         };
         let (tx, c) = (self.tx.clone(), ctx.clone());
-        self.say("Opening in KeePassXC…");
+        self.say(tr("Opening in KeePassXC…"));
         std::thread::spawn(move || {
             let r = ops::open_dbs(&paths, &given, &saved, restart, nounlock, &skip);
             let _ = tx.send(Msg::Open { r, paths, restart, given, skip });
@@ -281,12 +286,12 @@ impl App {
     /// some database is missing it asks for it, checks it and (if chosen) stores it in the vault.
     pub(super) fn start_open(&mut self, ctx: &egui::Context, paths: Vec<String>) {
         if paths.is_empty() {
-            return self.fail("Select at least one database.");
+            return self.fail(tr("Select at least one database."));
         }
         if Vault::exists() && !self.unlocked() && !self.skip_vault {
             self.after_unlock = Some(paths);
             self.open_vault_modal();
-            self.say("Unlock the vault to open the databases with their saved passwords.");
+            self.say(tr("Unlock the vault to open the databases with their saved passwords."));
             return;
         }
         if !self.unlocked() {
@@ -409,7 +414,7 @@ impl App {
     pub(super) fn spawn_verify(&mut self, ctx: &egui::Context, path: std::path::PathBuf, manual: bool) {
         if !self.unlocked() {
             if manual {
-                self.fail("Unlock the vault to check the backup.");
+                self.fail(tr("Unlock the vault to check the backup."));
             }
             return;
         }
@@ -449,7 +454,7 @@ impl App {
     pub(super) fn start_update(&mut self, ctx: &egui::Context) {
         let Some(r) = self.update.clone() else { return };
         self.updating = true;
-        self.say(format!("Downloading version {}…", r.version));
+        self.say(tf!("Downloading version {}…", r.version));
         let (tx, c) = (self.tx.clone(), ctx.clone());
         std::thread::spawn(move || {
             let _ = tx.send(Msg::UpdateReady(update::prepare(&r)));
@@ -467,7 +472,7 @@ impl App {
 
     pub(super) fn start_rename(&mut self, ctx: &egui::Context, src: String, text: String, strict: bool, force: bool, undo: bool) {
         let (tx, v, c) = (self.tx.clone(), self.vault.clone(), ctx.clone());
-        self.say("Renaming…");
+        self.say(tr("Renaming…"));
         std::thread::spawn(move || {
             let r = ops::do_rename(&src, &text, strict, force, &v);
             let _ = tx.send(Msg::Renamed { r, src, text, undo });
@@ -477,7 +482,7 @@ impl App {
 
     pub(super) fn start_compare(&mut self, ctx: &egui::Context, paths: Vec<String>, given: Vec<String>) {
         let (tx, v, c) = (self.tx.clone(), self.vault.clone(), ctx.clone());
-        self.say("Comparing…");
+        self.say(tr("Comparing…"));
         std::thread::spawn(move || {
             let r = (|| -> Result<CmpRes, String> {
                 let mut pws = Vec::new();
@@ -497,7 +502,7 @@ impl App {
                             bad[i] = true;
                             ents.push(vec![]);
                         }
-                        Err(kdb::OpenErr::Other(e)) => return Err(format!("Cannot read {}: {e}", basename(&paths[i]))),
+                        Err(kdb::OpenErr::Other(e)) => return Err(tf!("Cannot read {}: {}", basename(&paths[i]), e)),
                     }
                 }
                 if bad.iter().any(|b| *b) {
@@ -521,10 +526,10 @@ impl App {
             .items
             .iter()
             .filter(|it| self.entry_sel.contains(&(it.db.clone(), it.uuid.clone())))
-            .map(|it| (it.db.clone(), it.uuid.clone(), format!("{} · {}", if it.title.is_empty() { "(untitled)" } else { &it.title }, basename(&it.db))))
+            .map(|it| (it.db.clone(), it.uuid.clone(), format!("{} · {}", if it.title.is_empty() { tr("(untitled)") } else { &it.title }, basename(&it.db))))
             .collect();
         if items.is_empty() {
-            return self.fail("Select at least one entry.");
+            return self.fail(tr("Select at least one entry."));
         }
         let cands: Vec<String> = {
             let v = self.vault.lock().unwrap();
@@ -533,9 +538,9 @@ impl App {
             c
         };
         if cands.len() < 2 {
-            return self.fail("At least two databases with a password saved in the vault are needed.");
+            return self.fail(tr("At least two databases with a password saved in the vault are needed."));
         }
-        self.modal = Modal::Transfer { items, cands, dest: usize::MAX, remove, running: false, err: String::new() };
+        self.modal = Modal::Transfer { items, cands, dest: usize::MAX, remove, running: false, err: String::new(), groups: TransferGroups::default() };
     }
 
     pub(super) fn open_vault_modal(&mut self) {
@@ -551,7 +556,7 @@ impl App {
         self.vault.lock().unwrap().lock();
         self.drop_index();
         self.reauth_until = Instant::now();
-        self.say("Vault locked.");
+        self.say(tr("Vault locked."));
         self.refresh(ctx);
     }
 
@@ -562,8 +567,8 @@ impl App {
                 clients::assign(&paths, node.as_deref());
                 self.reload_clients();
                 self.say(match &node {
-                    Some(n) => format!("{} assigned to {}.", plural(paths.len(), "database", "databases"), n.replace('/', " › ")),
-                    None => format!("{} without a wallet.", plural(paths.len(), "database", "databases")),
+                    Some(n) => tf!("{} assigned to {}.", plural(paths.len(), "database", "databases"), n.replace('/', " › ")),
+                    None => tf!("{} without a wallet.", plural(paths.len(), "database", "databases")),
                 });
                 self.place_in_vault(ctx, paths);
             }
@@ -612,11 +617,11 @@ impl App {
                 let paths: Vec<String> = self.rows.iter().filter(|r| !r.excluded()).map(|r| r.path.clone()).collect();
                 let done = clients::apply_rules(&paths);
                 self.reload_clients();
-                self.say(if done.is_empty() { "No file without a wallet matches the rules.".to_string() } else { format!("Rules applied: {}.", plural(done.len(), "database assigned", "databases assigned")) });
+                self.say(if done.is_empty() { tr("No file without a wallet matches the rules.").to_string() } else { tf!("Rules applied: {}.", plural(done.len(), "database assigned", "databases assigned")) });
                 self.place_in_vault(ctx, done);
             }
             Act::Report => {
-                let name = format!("Wallet report {}.xlsx", chrono::Local::now().format("%Y-%m-%d"));
+                let name = tf!("Wallet report {}.xlsx", chrono::Local::now().format("%Y-%m-%d"));
                 if let Some(dest) = rfd::FileDialog::new().set_title("Save the per-wallet report").set_file_name(&name).set_directory(home().join("Downloads")).add_filter("xlsx", &["xlsx"]).save_file() {
                     let mut d = dest.to_string_lossy().into_owned();
                     if !d.to_lowercase().ends_with(".xlsx") {
@@ -624,8 +629,8 @@ impl App {
                     }
                     match report::write(&d, &self.rows, &self.assign, self.index.as_deref()) {
                         Ok(n) => {
-                            let extra = if self.index.is_none() { " (without entry statistics: unlock the vault to get them)" } else { "" };
-                            self.say(format!("Report saved: {} databases in {}{extra}.", n, basename(&d)));
+                            let extra = if self.index.is_none() { tr(" (without entry statistics: unlock the vault to get them)") } else { "" };
+                            self.say(tf!("Report saved: {} databases in {}{}.", n, basename(&d), extra));
                             let _ = std::process::Command::new("open").args(["-R", &d]).spawn();
                         }
                         Err(e) => self.fail(e),
@@ -666,20 +671,20 @@ impl App {
             }
             Act::Exclude(paths, on) => {
                 let n = ops::set_excluded(&paths, on);
-                self.say(if on { format!("Excluded {}.", plural(n, "database", "databases")) } else { format!("Restored {}.", plural(n, "database", "databases")) });
+                self.say(if on { tf!("Excluded {}.", plural(n, "database", "databases")) } else { tf!("Restored {}.", plural(n, "database", "databases")) });
                 self.refresh(ctx);
             }
             Act::ExcludeDir(p) => {
                 let d = dirname(&p);
                 ops::set_dir_excluded(&d, true);
-                self.say(format!("Folder excluded: {}.", pretty_dir(&d)));
+                self.say(tf!("Folder excluded: {}.", pretty_dir(&d)));
                 self.refresh(ctx);
             }
             Act::Trash(paths) => self.modal = Modal::ConfirmTrash(paths),
             Act::Compare => {
                 let p = self.selected_paths();
                 if p.len() != 2 {
-                    return self.fail("Select exactly two databases.");
+                    return self.fail(tr("Select exactly two databases."));
                 }
                 self.start_compare(ctx, p, vec![String::new(), String::new()]);
             }

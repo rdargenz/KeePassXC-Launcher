@@ -1,4 +1,5 @@
 //! Reads KDBX databases directly in Rust (no keepassxc-cli needed).
+use crate::i18n::tr;
 use keepass::db::{Entry, Group, Value};
 use keepass::error::{DatabaseKeyError, DatabaseOpenError};
 use keepass::{Database, DatabaseKey};
@@ -31,7 +32,7 @@ fn mark_cli_only(path: &str) {
 
 /// Result of `keepassxc-cli ls`: Ok(true) opens; Ok(false) wrong password; Err anything else.
 fn verify_cli(path: &str, pw: &str) -> Result<bool, String> {
-    let cli = crate::merge::cli().ok_or("keepassxc-cli not found")?;
+    let cli = crate::merge::cli().ok_or(tr("keepassxc-cli not found"))?;
     match crate::merge::run(&cli, &["ls", "-q", path], format!("{pw}\n")) {
         Ok(_) => Ok(true),
         Err(e) if e.to_lowercase().contains("invalid credentials") => Ok(false),
@@ -49,7 +50,7 @@ pub fn verify(path: &str, pw: &str) -> Result<bool, String> {
         Err(OpenErr::BadKey) => Ok(false),
         // the library cannot read some valid files: check with keepassxc-cli
         Err(OpenErr::Other(e)) => {
-            let r = verify_cli(path, pw).map_err(|e2| format!("{e}; keepassxc-cli too: {e2}"));
+            let r = verify_cli(path, pw).map_err(|e2| tf!("{}; keepassxc-cli too: {}", e, e2));
             if r.is_ok() {
                 mark_cli_only(path);
             }
@@ -78,11 +79,11 @@ pub fn verify_many(mut items: Vec<(String, String)>) -> Vec<(String, Result<bool
 pub const STD: [&str; 5] = ["Title", "UserName", "Password", "URL", "Notes"];
 fn label_of(k: &str) -> &'static str {
     match k {
-        "Title" => "title",
-        "UserName" => "user",
+        "Title" => tr("title"),
+        "UserName" => tr("user"),
         "Password" => "password",
         "URL" => "URL",
-        _ => "notes",
+        _ => tr("notes"),
     }
 }
 
@@ -101,7 +102,7 @@ pub struct Ent {
 impl Ent {
     pub fn label(&self) -> String {
         let mut p: Vec<String> = self.path.iter().filter(|x| !x.is_empty()).cloned().collect();
-        p.push(if self.title.is_empty() { "(untitled)".into() } else { self.title.clone() });
+        p.push(if self.title.is_empty() { tr("(untitled)").into() } else { self.title.clone() });
         p.join(" › ")
     }
 }
@@ -167,7 +168,7 @@ pub fn entries(path: &str, pw: &str) -> Result<Vec<Ent>, OpenErr> {
             Ok(v)
         }
         Err(e2) if e2.to_lowercase().contains("invalid credentials") => Err(OpenErr::BadKey),
-        Err(e2) => Err(OpenErr::Other(if e.is_empty() { e2 } else { format!("{e}; keepassxc-cli too: {e2}") })),
+        Err(e2) => Err(OpenErr::Other(if e.is_empty() { e2 } else { tf!("{}; keepassxc-cli too: {}", e, e2) })),
     };
     if cli_only(path) {
         return via_cli(String::new());
@@ -189,24 +190,25 @@ pub fn entries(path: &str, pw: &str) -> Result<Vec<Ent>, OpenErr> {
     Ok(out)
 }
 
+/// Zeroes all the text of an XML tree (an export holds every password in clear).
+pub(crate) fn wipe_tree(e: &mut xmltree::Element) {
+    for n in e.children.iter_mut() {
+        match n {
+            xmltree::XMLNode::Element(c) => wipe_tree(c),
+            xmltree::XMLNode::Text(t) | xmltree::XMLNode::CData(t) => t.zeroize(),
+            _ => {}
+        }
+    }
+}
+
 /// Fallback reader: keepassxc-cli XML export (in memory only, via stdout) and reading of the entries.
 pub(crate) fn entries_cli(path: &str, pw: &str) -> Result<Vec<Ent>, String> {
     use xmltree::{Element, XMLNode};
-    let cli = crate::merge::cli().ok_or("keepassxc-cli not found")?;
+    let cli = crate::merge::cli().ok_or(tr("keepassxc-cli not found"))?;
     let mut xml = crate::merge::run(&cli, &["export", "-q", "-f", "xml", path], format!("{pw}\n"))?;
     let doc = Element::parse(xml.as_bytes());
     xml.zeroize();
     let mut doc = doc.map_err(|e| format!("invalid XML: {e}"))?;
-    /// Zeroes all the text of the XML tree (it contains passwords in clear).
-    fn wipe_tree(e: &mut Element) {
-        for n in e.children.iter_mut() {
-            match n {
-                XMLNode::Element(c) => wipe_tree(c),
-                XMLNode::Text(t) | XMLNode::CData(t) => t.zeroize(),
-                _ => {}
-            }
-        }
-    }
     let txt = |e: &Element, n: &str| e.get_child(n).and_then(|c| c.get_text()).map(|t| t.into_owned()).unwrap_or_default();
     let ts = |s: &str| chrono::DateTime::parse_from_rfc3339(s).map(|d| d.timestamp()).or_else(|_| chrono::NaiveDateTime::parse_from_str(s.trim_end_matches('Z'), "%Y-%m-%dT%H:%M:%S").map(|d| d.and_utc().timestamp())).unwrap_or(0);
     let meta = doc.get_child("Meta");
@@ -236,11 +238,11 @@ pub(crate) fn entries_cli(path: &str, pw: &str) -> Result<Vec<Ent>, String> {
                     lm,
                     expires,
                 });
-            } else if e.name == "Group" {
+            } else if e.name == tr("Group") {
                 if !recycle.is_empty() && txt(e, "UUID") == recycle {
                     continue;
                 }
-                path.push(txt(e, "Name"));
+                path.push(txt(e, tr("Name")));
                 walk(e, path, recycle, out, txt, ts);
                 path.pop();
             }
@@ -353,13 +355,13 @@ pub fn compare(name_a: &str, name_b: &str, mt: (i64, i64), a: Vec<Ent>, b: Vec<E
             .map(|k| label_of(k).to_string())
             .collect();
         if x.path != y.path {
-            fl.push("group".into());
+            fl.push(tr("group").into());
         }
         let other = |e: &Ent| -> BTreeMap<String, String> {
             e.vals.iter().filter(|(k, _)| !STD.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()
         };
         if other(x) != other(y) {
-            fl.push("other fields".into());
+            fl.push(tr("other fields").into());
         }
         if fl.is_empty() {
             same += 1;

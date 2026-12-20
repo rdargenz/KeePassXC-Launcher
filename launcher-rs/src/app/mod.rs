@@ -10,6 +10,8 @@ use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use zeroize::Zeroizing;
 use crate::{backup, clients};
+use crate::i18n::{self, tr, trs};
+use crate::syslock;
 use crate::vault::{self, Vault};
 use crate::theme::{self, Pal};
 use eframe::egui::{self, Color32, CornerRadius, Frame, Key, Margin, RichText};
@@ -75,6 +77,28 @@ enum Then {
     ChangeMaster,
 }
 
+/// Destination-group picker of the copy/move window.
+#[derive(Default)]
+struct TransferGroups {
+    /// target (index in `cands`) the list was loaded for; usize::MAX = none yet
+    for_dest: Option<usize>,
+    loading: bool,
+    list: Vec<merge::GroupRef>,
+    /// 0 = keep the original groups, 1 = the root, n+2 = `list[n]`
+    pick: usize,
+    err: String,
+}
+impl TransferGroups {
+    /// Destination chain below the root: None = keep the original groups, Some(empty) = the root.
+    fn dest(&self) -> Option<Vec<(String, String)>> {
+        match self.pick {
+            0 => None,
+            1 => Some(Vec::new()),
+            n => self.list.get(n - 2).map(|g| g.chain.clone()),
+        }
+    }
+}
+
 enum Modal {
     None,
     Create { p1: String, p2: String, err: String },
@@ -116,7 +140,7 @@ enum Modal {
     },
     Orphans(Vec<String>),
     /// Copies or moves the selected entries (`entry_sel`) to another database.
-    Transfer { items: Vec<(String, String, String)>, cands: Vec<String>, dest: usize, remove: bool, running: bool, err: String },
+    Transfer { items: Vec<(String, String, String)>, cands: Vec<String>, dest: usize, remove: bool, running: bool, err: String, groups: TransferGroups },
     ClientName { mode: ClientNameMode, name: String, err: String },
     DeleteClient(String),
     RestoreBackup(backup::Info),
@@ -146,6 +170,7 @@ enum Msg {
     MergePreview(Result<Vec<String>, String>),
     Merged(Result<(String, std::path::PathBuf), String>),
     Transferred(Result<String, String>),
+    TransferGroups(usize, Result<Vec<merge::GroupRef>, String>),
     KpxClosed(bool),
     Indexed(index::Index),
     Verified(Result<String, String>, bool),
@@ -240,7 +265,7 @@ fn fmt_size(b: u64) -> String {
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
+    if n == 1 { format!("1 {}", trs(one)) } else { format!("{n} {}", trs(many)) }
 }
 
 enum Act {
@@ -331,9 +356,15 @@ impl eframe::App for App {
                 v.lock();
                 drop(v);
                 self.drop_index();
-                self.say("Vault locked after inactivity.");
+                self.say(tr("Vault locked after inactivity."));
                 self.refresh(ctx);
             }
+        }
+        if syslock::take() {
+            self.drop_index();
+            self.reauth_until = Instant::now();
+            self.say(tr("Vault locked: the screen was locked or the Mac went to sleep."));
+            self.refresh(ctx);
         }
         ctx.request_repaint_after(Duration::from_secs(1));
         if self.last_update_check.elapsed() > Duration::from_secs(6 * 3600) {

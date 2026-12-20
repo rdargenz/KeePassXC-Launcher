@@ -1,4 +1,5 @@
 //! Database discovery, file description and table rows.
+use crate::i18n::tr;
 use crate::config::{self, *};
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
@@ -68,7 +69,7 @@ fn cloud_label(top: &str, siblings: &[String]) -> String {
         return if x == "Personal" {
             "OneDrive".into()
         } else if shared_top(top, siblings) {
-            format!("OneDrive shared {x}")
+            tf!("OneDrive shared {}", x)
         } else {
             format!("OneDrive {x}")
         };
@@ -114,7 +115,7 @@ pub fn location(p: &str) -> String {
 pub fn pretty_dir(d: &str) -> String {
     let h = home().display().to_string();
     if d.starts_with(&outlook()) {
-        return "Outlook attachments (temporary copies)".into();
+        return tr("Outlook attachments (temporary copies)").into();
     }
     if let Some(r) = d.strip_prefix(&cloud_root()).or_else(|| (format!("{d}/") == cloud_root()).then_some("")) {
         let (top, rest) = r.split_once('/').unwrap_or((r, ""));
@@ -160,13 +161,13 @@ pub enum Flag {
 impl Flag {
     pub fn label(self) -> &'static str {
         match self {
-            Flag::Old => "old",
+            Flag::Old => tr("old"),
             Flag::Backup => "backup",
-            Flag::Copy => "copy",
-            Flag::Dup => "duplicate name",
+            Flag::Copy => tr("copy"),
+            Flag::Dup => tr("duplicate name"),
             Flag::Mail => "Outlook",
-            Flag::WinPath => "Windows path",
-            Flag::Ident => "identical",
+            Flag::WinPath => tr("Windows path"),
+            Flag::Ident => tr("identical"),
         }
     }
 }

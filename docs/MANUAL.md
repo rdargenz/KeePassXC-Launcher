@@ -32,7 +32,7 @@ It is protected by a **master password**.
 1. On first launch the app asks you to create the vault: choose the master password and confirm with **Create vault**.
 2. Every time you open the app the vault is locked.  
    Unlock it with **Unlock…** (in the sidebar or on the **Vault** page).
-3. The vault locks itself after 15 minutes of inactivity.  
+3. The vault locks itself after 15 minutes of inactivity, when the screen locks and when the Mac goes to sleep.  
    **Lock now** closes it immediately.
 
 **Do not forget the master password:** without it the passwords saved in the vault cannot be recovered.
@@ -114,6 +114,8 @@ How it works:
   If anything goes wrong, it puts it back.
 - **KeePassXC must be closed.**  
   If it is running, the window shows **Quit KeePassXC**.
+- **Put them in:** by default the entries keep their original groups.  
+  You can instead choose a group of the target (or its root) from the list, which is read from the target database when you select it: all the entries go into that group, and no group is created or changed.
 - Move refuses, before writing, if an entry cannot be identified with certainty (a title or group containing "/", or two entries with the same title in the same group).  
   In that case use **Copy**.
 
@@ -200,6 +202,8 @@ Older backups may have the databases inside `backup.zip`: the restore still read
   Updates are installed only if they carry a valid Ed25519 signature.
 - The default source is the project's GitHub releases.  
   To use another one create `update.json` in the data folder with `{"source": "<folder or URL>"}`.
+- **🌐 Language** (bottom of the sidebar) chooses between *Auto* (follows macOS), English and Italiano.  
+  The choice applies immediately and is saved in `language.json`.
 - **🎨 Theme** (bottom of the sidebar) chooses between *Auto* (follows macOS) and the themes Slate, Paper, Solarized, Night, Graphite, Nord and High contrast.
 
 ## 12. Security
@@ -207,7 +211,7 @@ Older backups may have the databases inside `backup.zip`: the restore still read
 - Passwords are stored only in the encrypted vault (AES-256, Argon2id 64 MiB): never in the Keychain, never in logs, never in plain files.  
   The only exception is the export you choose yourself.
 - Showing, copying and exporting a password asks for the master password again (re-confirmation every 5 minutes).
-- The vault locks after 15 minutes of inactivity; the clipboard is cleared after 30 seconds.
+- The vault locks after 15 minutes of inactivity, when the screen locks and when the Mac goes to sleep; the clipboard is cleared after 30 seconds.
 - The app files are written atomically with `0600` permissions.
 - The app reads your databases read-only.  
   Writes (copy, move, merge, restore) go through `keepassxc-cli` or safety copies, never through the reading library, which drops attachment references.

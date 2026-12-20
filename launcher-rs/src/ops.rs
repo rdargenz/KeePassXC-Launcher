@@ -1,4 +1,5 @@
 //! Operations on files and on KeePassXC.
+use crate::i18n::tr;
 use crate::config::{self, *};
 use crate::scan::*;
 use crate::vault::Vault;
@@ -12,7 +13,7 @@ pub type R<T> = Result<T, String>;
 fn run(cmd: &str, args: &[&str], input: Option<&str>) -> (bool, String, String) {
     let mut c = Command::new(cmd);
     c.args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
-    let Ok(mut ch) = c.spawn() else { return (false, String::new(), format!("{cmd}: cannot start")) };
+    let Ok(mut ch) = c.spawn() else { return (false, String::new(), tf!("{}: cannot start", cmd)) };
     if let (Some(i), Some(mut si)) = (input, ch.stdin.take()) {
         let _ = si.write_all(i.as_bytes());
     }
@@ -79,9 +80,9 @@ pub fn open_dbs(
     skip: &[String],
 ) -> R<OpenOutcome> {
     if paths.is_empty() {
-        return Err("No valid database selected.".into());
+        return Err(tr("No valid database selected.").into());
     }
-    let app = kpx_app().ok_or("KeePassXC not found in Applications.")?;
+    let app = kpx_app().ok_or(tr("KeePassXC not found in Applications."))?;
     let (mut unlock, mut pws, mut plain) = (Vec::new(), Vec::new(), Vec::new());
     if nounlock {
         plain = paths.to_vec();
@@ -112,7 +113,7 @@ pub fn open_dbs(
             return Ok(OpenOutcome::NeedsRestart);
         }
         if !quit_kpx() {
-            return Err("KeePassXC did not quit, possibly because of unsaved changes. Close it and try again.".into());
+            return Err(tr("KeePassXC did not quit, possibly because of unsaved changes. Close it and try again.").into());
         }
     }
     if !unlock.is_empty() {
@@ -123,7 +124,7 @@ pub fn open_dbs(
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("Cannot start KeePassXC ({e})."))?;
+            .map_err(|e| tf!("Cannot start KeePassXC ({}).", e))?;
         if let Some(mut si) = ch.stdin.take() {
             let s: String = pws.iter().map(|p| format!("{p}\n")).collect();
             let _ = si.write_all(s.as_bytes());
@@ -147,16 +148,16 @@ pub fn open_dbs(
     mark_used(paths);
     let msg = if paths.len() == 1 {
         let n = basename(&paths[0]);
-        if unlock.is_empty() { format!("{n} opened: enter the password in KeePassXC.") } else { format!("{n} opened and unlocked.") }
+        if unlock.is_empty() { tf!("{} opened: enter the password in KeePassXC.", n) } else { tf!("{} opened and unlocked.", n) }
     } else {
         let mut parts = Vec::new();
         if !unlock.is_empty() {
-            parts.push(format!("{} unlocked", unlock.len()));
+            parts.push(tf!("{} unlocked", unlock.len()));
         }
         if !plain.is_empty() {
-            parts.push(format!("{} to unlock in KeePassXC", plain.len()));
+            parts.push(tf!("{} to unlock in KeePassXC", plain.len()));
         }
-        format!("Opened {} databases: {}.", paths.len(), parts.join(", "))
+        tf!("Opened {} databases: {}.", paths.len(), parts.join(", "))
     };
     Ok(OpenOutcome::Done(msg))
 }
@@ -181,28 +182,28 @@ pub fn last_selection() -> Vec<String> {
 pub fn clean_newname(n: &str, strict: bool) -> R<String> {
     let mut n = if strict { n.split_whitespace().collect::<Vec<_>>().join(" ") } else { n.trim().to_string() };
     if n.is_empty() {
-        return Err("Enter the new file name.".into());
+        return Err(tr("Enter the new file name.").into());
     }
     if !n.to_lowercase().ends_with(".kdbx") {
         n.push_str(".kdbx");
     }
     if n.to_lowercase() == ".kdbx" {
-        return Err("Enter the new file name.".into());
+        return Err(tr("Enter the new file name.").into());
     }
     if n.chars().any(|c| c == '/' || (c as u32) < 0x20) {
-        return Err("The name cannot contain / or control characters.".into());
+        return Err(tr("The name cannot contain / or control characters.").into());
     }
     if strict && n.chars().any(|c| "<>:\"|?*\\".contains(c)) {
-        return Err("The name cannot contain \\ : * ? \" < > | because they cause problems on Windows and OneDrive.".into());
+        return Err(tr("The name cannot contain \\ : * ? \" < > | because they cause problems on Windows and OneDrive.").into());
     }
     if n.starts_with('.') {
-        return Err("The name cannot start with a dot.".into());
+        return Err(tr("The name cannot start with a dot.").into());
     }
     if strict && n[..n.len() - 5].ends_with([' ', '.']) {
-        return Err("The name cannot end with a space or a dot before .kdbx.".into());
+        return Err(tr("The name cannot end with a space or a dot before .kdbx.").into());
     }
     if n.len() > 240 {
-        return Err("The name is too long.".into());
+        return Err(tr("The name is too long.").into());
     }
     Ok(n)
 }
@@ -217,20 +218,20 @@ pub enum RenameOutcome {
 pub fn do_rename(src: &str, newbase: &str, strict: bool, force: bool, vault: &Mutex<Vault>) -> R<RenameOutcome> {
     if Vault::exists() && !vault.lock().unwrap().is_unlocked() {
         // with the vault locked we cannot know whether the file has a saved password: renaming it would orphan it
-        return Err("Unlock the vault before renaming: the saved password must follow the file.".into());
+        return Err(tr("Unlock the vault before renaming: the saved password must follow the file.").into());
     }
     if !Path::new(src).is_file() {
-        return Err("The file no longer exists. Press Refresh.".into());
+        return Err(tr("The file no longer exists. Press Refresh.").into());
     }
     let nb = clean_newname(newbase, strict)?;
     let dst = Path::new(src).with_file_name(&nb).to_string_lossy().into_owned();
     if dst == src {
-        return Err("The name is the same as the current one.".into());
+        return Err(tr("The name is the same as the current one.").into());
     }
     if Path::new(&dst).exists() {
         let same = std::fs::canonicalize(src).ok() == std::fs::canonicalize(&dst).ok();
         if !same {
-            return Err(format!("The folder already contains a file called {nb}."));
+            return Err(tf!("The folder already contains a file called {}.", nb));
         }
     }
     if !force && kpx_running() {
@@ -243,7 +244,7 @@ pub fn do_rename(src: &str, newbase: &str, strict: bool, force: bool, vault: &Mu
             None,
         );
         if !ok || !Path::new(&dst).is_file() {
-            return Err(format!("Cannot rename the file ({}).", err.lines().last().unwrap_or(&e.to_string())));
+            return Err(tf!("Cannot rename the file ({}).", err.lines().last().unwrap_or(&e.to_string())));
         }
     }
     let mut warn = String::new();
@@ -251,13 +252,13 @@ pub fn do_rename(src: &str, newbase: &str, strict: bool, force: bool, vault: &Mu
         let v = vault.lock().unwrap();
         if !v.is_unlocked() {
             // locked for inactivity during the rename
-            warn = " The vault locked during the rename: if the database had a saved password, enter it again.".into();
+            warn = tr(" The vault locked during the rename: if the database had a saved password, enter it again.").into();
         }
     }
     if warn.is_empty() && Vault::exists() {
         // outside the lock: re-reads and re-saves the KDBX
         if let Err(e) = crate::vault::rename(vault, src, &dst) {
-            warn = format!(" Could not move the password in the vault ({e}): enter it again.");
+            warn = tf!(" Could not move the password in the vault ({}): enter it again.", e);
         }
     }
     move_path_everywhere(src, &dst);
@@ -290,7 +291,7 @@ pub fn trash_file(p: &str) -> R<TrashRec> {
         dest = format!("{}/.Trash/{} (removed {} {}).kdbx", home().display(), stem, chrono::Local::now().format("%Y%m%d-%H%M%S"), &new_token()[..4]);
         if std::fs::rename(p, &dest).is_err() {
             std::fs::copy(p, &dest).and_then(|_| std::fs::remove_file(p)).map_err(|e| {
-                format!("{name}: cannot move it to the Trash ({})", err.lines().last().map(String::from).unwrap_or_else(|| e.to_string()))
+                tf!("{}: cannot move it to the Trash ({})", name, err.lines().last().map(String::from).unwrap_or_else(|| e.to_string()))
             })?;
         }
     }
@@ -321,14 +322,14 @@ pub fn restore(tids: &[String]) -> (usize, Vec<String>) {
             continue;
         }
         if Path::new(&t.original).exists() {
-            errors.push(format!("{}: the original folder already contains a file with the same name", t.name));
+            errors.push(tf!("{}: the original folder already contains a file with the same name", t.name));
             keep.push(t);
             continue;
         }
         let _ = std::fs::create_dir_all(dirname(&t.original));
         if std::fs::rename(&t.trashed, &t.original).is_err() {
             if let Err(e) = std::fs::copy(&t.trashed, &t.original).and_then(|_| std::fs::remove_file(&t.trashed)) {
-                errors.push(format!("{}: cannot restore it ({e}). Use Put Back in the Finder Trash", t.name));
+                errors.push(tf!("{}: cannot restore it ({}). Use Put Back in the Finder Trash", t.name, e));
                 keep.push(t);
                 continue;
             }
@@ -439,8 +440,8 @@ pub fn export_rows(paths: &[String], vault: &Vault, include_empty: bool) -> (Vec
             base,
             p.clone(),
             pw.clone(),
-            if pw.is_empty() { "No" } else { "Yes" }.into(),
-            if is_shared(p) { "Yes" } else { "No" }.into(),
+            if pw.is_empty() { "No" } else { tr("Yes") }.into(),
+            if is_shared(p) { tr("Yes") } else { "No" }.into(),
             mt,
         ]);
     }
@@ -453,10 +454,10 @@ pub fn write_export(dest: &str, rows: &[Vec<String>], xlsx: bool) -> R<()> {
         use rust_xlsxwriter::{Format, Workbook};
         let mut wb = Workbook::new();
         let ws = wb.add_worksheet();
-        ws.set_name("KeePass databases").map_err(|e| e.to_string())?;
+        ws.set_name(tr("KeePass databases")).map_err(|e| e.to_string())?;
         let b = Format::new().set_bold();
         for (c, h) in EXP_COLS.iter().enumerate() {
-            ws.write_string_with_format(0, c as u16, *h, &b).map_err(|e| e.to_string())?;
+            ws.write_string_with_format(0, c as u16, tr(*h), &b).map_err(|e| e.to_string())?;
         }
         for (r, row) in rows.iter().enumerate() {
             for (c, v) in row.iter().enumerate() {
@@ -469,17 +470,17 @@ pub fn write_export(dest: &str, rows: &[Vec<String>], xlsx: bool) -> R<()> {
         ws.set_freeze_panes(1, 0).map_err(|e| e.to_string())?;
         ws.autofilter(0, 0, rows.len() as u32, 6).map_err(|e| e.to_string())?;
         let buf = wb.save_to_buffer().map_err(|e| e.to_string())?;
-        config::write_private(Path::new(dest), &buf).map_err(|e| format!("Cannot save the file ({e})."))
+        config::write_private(Path::new(dest), &buf).map_err(|e| tf!("Cannot save the file ({}).", e))
     } else {
         let q = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
         let mut s = String::from("\u{feff}");
-        s.push_str(&EXP_COLS.iter().map(|c| q(c)).collect::<Vec<_>>().join(";"));
+        s.push_str(&EXP_COLS.iter().map(|c| q(tr(*c))).collect::<Vec<_>>().join(";"));
         s.push_str("\r\n");
         for r in rows {
             s.push_str(&r.iter().map(|c| q(c)).collect::<Vec<_>>().join(";"));
             s.push_str("\r\n");
         }
-        config::write_private(Path::new(dest), s.as_bytes()).map_err(|e| format!("Cannot save the file ({e})."))
+        config::write_private(Path::new(dest), s.as_bytes()).map_err(|e| tf!("Cannot save the file ({}).", e))
     }
 }
 

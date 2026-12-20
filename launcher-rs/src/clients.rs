@@ -1,6 +1,7 @@
 //! Wallet tree: hierarchical nodes ("Wallet", "Wallet/Environment", …) and file assignment.
 //! clienti.json     = list of nodes (paths with "/")
 //! assegnazioni.json = path of the .kdbx -> node
+use crate::i18n::tr;
 use crate::config::{self, load_dict, save_dict, Dict};
 use std::collections::BTreeSet;
 
@@ -48,13 +49,13 @@ pub fn within(file_node: &str, node: &str) -> bool {
 fn clean(name: &str) -> Result<String, String> {
     let n = name.split_whitespace().collect::<Vec<_>>().join(" ");
     if n.is_empty() {
-        return Err("Enter a name.".into());
+        return Err(tr("Enter a name.").into());
     }
     if n.contains('/') {
-        return Err("The name cannot contain /.".into());
+        return Err(tr("The name cannot contain /.").into());
     }
     if n.chars().count() > 60 {
-        return Err("The name is too long (60 characters at most).".into());
+        return Err(tr("The name is too long (60 characters at most).").into());
     }
     Ok(n)
 }
@@ -67,7 +68,7 @@ pub fn add(parent: Option<&str>, name: &str) -> Result<String, String> {
     };
     let mut v = nodes();
     if v.iter().any(|x| x.eq_ignore_ascii_case(&full)) {
-        return Err(format!("Already exists: {full}."));
+        return Err(tf!("Already exists: {}.", full));
     }
     v.push(full.clone());
     save_nodes(&v);
@@ -86,7 +87,7 @@ pub fn rename(node: &str, name: &str) -> Result<String, String> {
     }
     let v = nodes();
     if v.iter().any(|x| x.eq_ignore_ascii_case(&new) && x != node) {
-        return Err(format!("Already exists: {new}."));
+        return Err(tf!("Already exists: {}.", new));
     }
     let mv = |x: &str| if within(x, node) { format!("{new}{}", &x[node.len()..]) } else { x.to_string() };
     save_nodes(&v.iter().map(|x| mv(x)).collect::<Vec<_>>());

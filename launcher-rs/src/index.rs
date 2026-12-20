@@ -1,6 +1,7 @@
 //! In-memory index of the entries of all databases with a password in the vault: search and password health.
 //! Passwords are not kept: to recognize reused ones only a hash with a random per-session salt is stored
 //! (never saved), plus a strength estimate computed on the spot.
+use crate::i18n::tr;
 use crate::kdb;
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
@@ -118,7 +119,7 @@ pub fn build(list: Vec<(String, String)>) -> Index {
                         }
                     })
                     .collect::<Vec<_>>()),
-                Err(kdb::OpenErr::BadKey) => Err((db.clone(), "saved password is not valid".to_string())),
+                Err(kdb::OpenErr::BadKey) => Err((db.clone(), tr("saved password is not valid").to_string())),
                 Err(kdb::OpenErr::Other(e)) => Err((db.clone(), e)),
             })
             .collect::<Vec<_>>()

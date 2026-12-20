@@ -1,6 +1,6 @@
 [package]
 name = "keepassxc-launcher"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 description = "KeePassXC Launcher: manage and open KeePass databases (native, no Keychain)"
 
@@ -34,6 +34,7 @@ ed25519-dalek = "2"
 xmltree = "0.11"
 global-hotkey = "0.6"
 egui_extras = "0.31"
+core-foundation = "0.9"
 
 [profile.release]
 opt-level = 3

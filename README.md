@@ -17,6 +17,7 @@ Made for people who work with many databases, for example one per customer: inst
 - **Search entries.** Search by title, user, URL or group across all databases with a saved password, with quick open from a global hotkey (⌥⌘K).
 - **Copy and move entries** between databases, with attachments and history.  
   If the target already has the entry, it is duplicated.  
+  You can choose the group of the target that receives the entries.  
   A safety copy is saved before writing and restored automatically on error.
 - **Merge and compare** two databases: differences, missing entries, full merge with a preview.
 - **Password health.** Reused, weak, empty, expired or expiring passwords, with a per-wallet summary.  
@@ -26,6 +27,7 @@ Made for people who work with many databases, for example one per customer: inst
   Retention by count and by days, automatic backup after changes, automatic restore test and separate restore of the vault or of the databases.
 - **Signed updates.** Releases are accepted only with a valid Ed25519 signature.
 - **Themes**, light and dark.
+- **English and Italian** interface (language menu, or follows macOS).
 
 For a detailed description of every feature see the [user manual](docs/MANUAL.md).
 

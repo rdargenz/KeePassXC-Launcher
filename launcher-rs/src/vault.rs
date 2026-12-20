@@ -4,6 +4,7 @@
 //!   "Percorso" field ("path" in Italian, kept so existing vaults keep working) = full path (the key the app uses to find the entry again).
 //! Entries can be moved or edited in KeePassXC: the app finds them in any group through "Percorso".
 //! Every change re-reads the file from disk, applies the change and saves it again: changes made in KeePassXC are not lost.
+use crate::i18n::tr;
 use crate::config::{self, LEGACY_VAULT, VAULT};
 use keepass::config::{DatabaseConfig, KdfConfig};
 use keepass::db::{Entry, Group, Value};
@@ -43,18 +44,18 @@ fn db_config() -> DatabaseConfig {
 }
 
 fn load(master: &str) -> Result<Database, String> {
-    let data = std::fs::read(config::file(VAULT)).map_err(|e| format!("Cannot read the vault: {e}"))?;
+    let data = std::fs::read(config::file(VAULT)).map_err(|e| tf!("Cannot read the vault: {}", e))?;
     match Database::parse(&data, DatabaseKey::new().with_password(master)) {
         Ok(d) => Ok(d),
-        Err(DatabaseOpenError::Key(DatabaseKeyError::IncorrectKey)) => Err("Wrong master password.".into()),
-        Err(e) => Err(format!("Vault not readable: {e}")),
+        Err(DatabaseOpenError::Key(DatabaseKeyError::IncorrectKey)) => Err(tr("Wrong master password.").into()),
+        Err(e) => Err(tf!("Vault not readable: {}", e)),
     }
 }
 
 fn save(db: &Database, master: &str) -> Result<(), String> {
     let mut buf = Vec::new();
-    db.save(&mut buf, DatabaseKey::new().with_password(master)).map_err(|e| format!("Cannot encrypt the vault: {e}"))?;
-    config::write_private(&config::file(VAULT), &buf).map_err(|e| format!("Cannot write the vault: {e}"))
+    db.save(&mut buf, DatabaseKey::new().with_password(master)).map_err(|e| tf!("Cannot encrypt the vault: {}", e))?;
+    config::write_private(&config::file(VAULT), &buf).map_err(|e| tf!("Cannot write the vault: {}", e))
 }
 
 fn field(e: &Entry, k: &str) -> Option<String> {
@@ -223,11 +224,11 @@ impl Vault {
     /// Creates the KDBX vault. If a vault from the old file format (vault.kpxv) exists with the same password, it is imported.
     pub fn create(master: &str) -> Result<Vault, String> {
         if master.chars().count() < 8 {
-            return Err("The master password must be at least 8 characters long.".into());
+            return Err(tr("The master password must be at least 8 characters long.").into());
         }
         let _w = write_guard();
         if Vault::exists() {
-            return Err("The vault already exists.".into());
+            return Err(tr("The vault already exists.").into());
         }
         let mut db = Database::new(db_config());
         db.root.name = ROOT.into();
@@ -282,7 +283,7 @@ impl Vault {
 /// only for a moment: the (slow) key derivation happens outside it.
 fn modify<R>(v: &Mutex<Vault>, f: impl FnOnce(&mut Database) -> R) -> Result<R, String> {
     let _w = write_guard();
-    let master = v.lock().unwrap().master.clone().ok_or("Vault locked.")?;
+    let master = v.lock().unwrap().master.clone().ok_or(tr("Vault locked."))?;
     let mut db = load(&master)?;
     let r = f(&mut db);
     save(&db, &master)?;
@@ -298,12 +299,12 @@ fn modify<R>(v: &Mutex<Vault>, f: impl FnOnce(&mut Database) -> R) -> Result<R, 
 /// Opens a vault.kdbx (e.g. extracted from a backup) with the master password in use.
 /// Returns how many database entries it contains.
 pub fn verify_file(v: &Mutex<Vault>, path: &std::path::Path) -> Result<usize, String> {
-    let master = v.lock().unwrap().master.clone().ok_or("vault locked")?;
+    let master = v.lock().unwrap().master.clone().ok_or(tr("vault locked"))?;
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     match Database::parse(&data, DatabaseKey::new().with_password(&master)) {
         Ok(db) => Ok(collect(&db).len()),
-        Err(DatabaseOpenError::Key(DatabaseKeyError::IncorrectKey)) => Err("the master password is different (backup from before a change?)".into()),
-        Err(e) => Err(format!("vault not readable: {e}")),
+        Err(DatabaseOpenError::Key(DatabaseKeyError::IncorrectKey)) => Err(tr("the master password is different (backup from before a change?)").into()),
+        Err(e) => Err(tf!("vault not readable: {}", e)),
     }
 }
 
@@ -364,10 +365,10 @@ pub fn rename(v: &Mutex<Vault>, old: &str, new: &str) -> Result<(), String> {
 
 pub fn change_master(v: &Mutex<Vault>, new: &str) -> Result<(), String> {
     if new.chars().count() < 8 {
-        return Err("The master password must be at least 8 characters long.".into());
+        return Err(tr("The master password must be at least 8 characters long.").into());
     }
     let _w = write_guard();
-    let master = v.lock().unwrap().master.clone().ok_or("Vault locked.")?;
+    let master = v.lock().unwrap().master.clone().ok_or(tr("Vault locked."))?;
     let db = load(&master)?;
     save(&db, new)?;
     crate::backup::touch();

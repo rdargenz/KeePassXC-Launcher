@@ -7,6 +7,7 @@
 //! - Transfer of chosen entries (`transfer`): like "missing only" but with new UUIDs, so the entry is always
 //!   duplicated in the target; "move" then removes the entries from the source with `keepassxc-cli rm`.
 //! The `keepass` library is not used for writing: when reading, it drops the attachment references of entries.
+use crate::i18n::tr;
 use crate::config;
 use std::collections::HashSet;
 use std::io::Write;
@@ -54,7 +55,7 @@ pub(crate) fn run(cli: &str, args: &[&str], mut input: String) -> Result<String,
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("keepassxc-cli cannot be started: {e}"))?;
+        .map_err(|e| tf!("keepassxc-cli cannot be started: {}", e))?;
     if let Some(mut si) = ch.stdin.take() {
         let _ = si.write_all(input.as_bytes());
     }
@@ -65,7 +66,7 @@ pub(crate) fn run(cli: &str, args: &[&str], mut input: String) -> Result<String,
     } else {
         // stderr also contains password prompts: keep the last useful line
         let err = String::from_utf8_lossy(&o.stderr);
-        let msg = err.lines().rev().map(str::trim).find(|l| !l.is_empty() && !l.ends_with(':')).unwrap_or("unknown error");
+        let msg = err.lines().rev().map(str::trim).find(|l| !l.is_empty() && !l.ends_with(':')).unwrap_or(tr("unknown error"));
         Err(format!("keepassxc-cli: {msg}"))
     }
 }
@@ -76,7 +77,7 @@ fn change_lines(out: &str) -> Vec<String> {
 
 /// Preview of the full merge (`merge --dry-run`): the changes that would be applied to the target.
 pub fn preview_full(target: &str, source: &str, pw_t: &str, pw_s: &str) -> Result<Vec<String>, String> {
-    let cli = cli().ok_or("keepassxc-cli not found (KeePassXC is required).")?;
+    let cli = cli().ok_or(tr("keepassxc-cli not found (KeePassXC is required)."))?;
     let out = run(&cli, &["merge", "--dry-run", target, source], format!("{pw_t}\n{pw_s}\n"))?;
     Ok(change_lines(&out))
 }
@@ -88,7 +89,7 @@ pub fn backup_copy(target: &str) -> Result<PathBuf, String> {
     let stem = stem.strip_suffix(".kdbx").unwrap_or(&stem).to_string();
     let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let dest = p.with_file_name(format!("{stem}.before-merge-{ts}.old.kdbx"));
-    std::fs::copy(p, &dest).map_err(|e| format!("Cannot make the safety copy: {e}"))?;
+    std::fs::copy(p, &dest).map_err(|e| tf!("Cannot make the safety copy: {}", e))?;
     Ok(dest)
 }
 
@@ -140,12 +141,119 @@ fn set_uuid(e: &mut Element, new: &str) {
     }
 }
 
-/// Filters the exported XML: keeps only the entries in `keep` (base64 UUIDs) and the groups that contain them;
-/// drops the recycle bin and deleted objects (they must not propagate). Returns the XML and how many entries remain.
-pub fn filter_xml(xml: &str, keep: &HashSet<String>, fresh: bool) -> Result<(String, usize), String> {
+fn text_el(name: &str, text: &str) -> Element {
+    let mut e = Element::new(name);
+    e.children.push(XMLNode::Text(text.to_string()));
+    e
+}
+
+/// A group element for the chosen destination: the target's own UUID and name, and old timestamps so that,
+/// in the merge, the target's group (always newer) keeps its properties and its place.
+fn dest_group(uuid: &str, name: &str) -> Element {
+    const OLD: &str = "2000-01-01T00:00:00Z";
+    let mut times = Element::new("Times");
+    for k in ["CreationTime", "LastModificationTime", "LastAccessTime", "ExpiryTime", "LocationChanged"] {
+        times.children.push(XMLNode::Element(text_el(k, OLD)));
+    }
+    times.children.push(XMLNode::Element(text_el("Expires", "False")));
+    times.children.push(XMLNode::Element(text_el("UsageCount", "0")));
+    let mut g = Element::new("Group");
+    g.children.push(XMLNode::Element(text_el("UUID", uuid)));
+    g.children.push(XMLNode::Element(text_el("Name", name)));
+    g.children.push(XMLNode::Element(times));
+    g
+}
+
+/// Moves all the entries of the (already filtered) root group into the destination group chain
+/// (groups below the root, each with the target's UUID); the source's own groups are dropped.
+fn place_in(root: &mut Element, chain: &[(String, String)]) {
+    fn collect(g: &Element, out: &mut Vec<Element>) {
+        for n in &g.children {
+            if let XMLNode::Element(e) = n {
+                match e.name.as_str() {
+                    "Entry" => out.push(e.clone()),
+                    "Group" => collect(e, out),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let mut entries = Vec::new();
+    collect(root, &mut entries);
+    root.children.retain(|n| !matches!(n, XMLNode::Element(e) if e.name == "Entry" || e.name == tr("Group")));
+    let mut inner: Option<Element> = None;
+    for (uuid, name) in chain.iter().rev() {
+        let mut g = dest_group(uuid, name);
+        match inner.take() {
+            Some(child) => g.children.push(XMLNode::Element(child)),
+            None => g.children.extend(entries.drain(..).map(XMLNode::Element)),
+        }
+        inner = Some(g);
+    }
+    match inner {
+        Some(g) => root.children.push(XMLNode::Element(g)),
+        None => root.children.extend(entries.into_iter().map(XMLNode::Element)),
+    }
+}
+
+/// A group of the target database that can receive entries: the chain of (UUID, name) from just below the root.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroupRef {
+    pub chain: Vec<(String, String)>,
+}
+impl GroupRef {
+    pub fn label(&self) -> String {
+        self.chain.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(" › ")
+    }
+    pub fn depth(&self) -> usize {
+        self.chain.len().saturating_sub(1)
+    }
+}
+
+/// Groups of an XML export (recycle bin left out), in document order. The root group is not listed:
+/// "the root" is the first choice of the picker.
+pub fn groups_of_xml(xml: &str) -> Result<Vec<GroupRef>, String> {
     let mut doc = Element::parse(xml.as_bytes()).map_err(|e| format!("invalid XML: {e}"))?;
     let recycle = doc.get_child("Meta").map(|m| child_text(m, "RecycleBinUUID")).unwrap_or_default();
-    let root = doc.get_mut_child("Root").ok_or("XML without Root")?;
+    let mut out = Vec::new();
+    fn walk(g: &Element, chain: &mut Vec<(String, String)>, recycle: &str, out: &mut Vec<GroupRef>) {
+        for n in &g.children {
+            if let XMLNode::Element(e) = n {
+                if e.name == tr("Group") {
+                    let uuid = child_text(e, "UUID");
+                    if !recycle.is_empty() && uuid == recycle {
+                        continue;
+                    }
+                    chain.push((uuid, child_text(e, tr("Name"))));
+                    out.push(GroupRef { chain: chain.clone() });
+                    walk(e, chain, recycle, out);
+                    chain.pop();
+                }
+            }
+        }
+    }
+    if let Some(root) = doc.get_child("Root").and_then(|r| r.get_child("Group")) {
+        walk(root, &mut Vec::new(), &recycle, &mut out);
+    }
+    crate::kdb::wipe_tree(&mut doc); // the export holds every password in clear
+    Ok(out)
+}
+
+/// Reads the groups of a database (through an XML export kept in memory only).
+pub fn target_groups(target: &str, pw_t: &str) -> Result<Vec<GroupRef>, String> {
+    let cli = cli().ok_or(tr("keepassxc-cli not found (KeePassXC is required)."))?;
+    let mut xml = run(&cli, &["export", "-q", "-f", "xml", target], format!("{pw_t}\n"))?;
+    let r = groups_of_xml(&xml);
+    xml.zeroize();
+    r
+}
+
+/// Filters the exported XML: keeps only the entries in `keep` (base64 UUIDs) and the groups that contain them;
+/// drops the recycle bin and deleted objects (they must not propagate). Returns the XML and how many entries remain.
+pub fn filter_xml(xml: &str, keep: &HashSet<String>, fresh: bool, dest: Option<&[(String, String)]>) -> Result<(String, usize), String> {
+    let mut doc = Element::parse(xml.as_bytes()).map_err(|e| format!("invalid XML: {e}"))?;
+    let recycle = doc.get_child("Meta").map(|m| child_text(m, "RecycleBinUUID")).unwrap_or_default();
+    let root = doc.get_mut_child("Root").ok_or(tr("XML without Root"))?;
     while root.take_child("DeletedObjects").is_some() {}
     fn filt(g: &mut Element, keep: &HashSet<String>, recycle: &str, kept: &mut usize, fresh: bool) -> bool {
         g.children.retain_mut(|n| match n {
@@ -167,11 +275,14 @@ pub fn filter_xml(xml: &str, keep: &HashSet<String>, fresh: bool) -> Result<(Str
             }
             _ => true,
         });
-        g.children.iter().any(|n| matches!(n, XMLNode::Element(e) if e.name == "Entry" || e.name == "Group"))
+        g.children.iter().any(|n| matches!(n, XMLNode::Element(e) if e.name == "Entry" || e.name == tr("Group")))
     }
     let mut kept = 0;
     if let Some(g) = root.get_mut_child("Group") {
         filt(g, keep, &recycle, &mut kept, fresh);
+        if let Some(chain) = dest {
+            place_in(g, chain);
+        }
     }
     let mut out = Vec::new();
     doc.write(&mut out).map_err(|e| e.to_string())?;
@@ -181,37 +292,37 @@ pub fn filter_xml(xml: &str, keep: &HashSet<String>, fresh: bool) -> Result<(Str
 /// Runs the merge. `uuids` (only for Mode::Missing): UUIDs of the source entries to copy.
 /// Returns the change lines (full) or the number of entries copied, and the safety copy.
 pub fn apply(mode: Mode, target: &str, source: &str, pw_t: &str, pw_s: &str, uuids: &[String]) -> Result<(String, PathBuf), String> {
-    let cli = cli().ok_or("keepassxc-cli not found (KeePassXC is required).")?;
+    let cli = cli().ok_or(tr("keepassxc-cli not found (KeePassXC is required)."))?;
     if kpx_busy() {
-        return Err("Quit KeePassXC before merging the databases.".into());
+        return Err(tr("Quit KeePassXC before merging the databases.").into());
     }
     let backup = backup_copy(target)?;
     let res = match mode {
         Mode::Full => run(&cli, &["merge", target, source], format!("{pw_t}\n{pw_s}\n")).map(|o| {
             let n = change_lines(&o).len();
-            format!("{n} changes applied")
+            tf!("{} changes applied", n)
         }),
-        Mode::Missing => copy_missing(&cli, target, source, pw_t, pw_s, uuids, false).map(|n| format!("{n} entries copied")),
+        Mode::Missing => copy_missing(&cli, target, source, pw_t, pw_s, uuids, false, None).map(|n| tf!("{} entries copied", n)),
     };
     // the target must still open with its password, otherwise go back to the copy
     let ok = res.is_ok() && matches!(crate::kdb::verify(target, pw_t), Ok(true));
     if !ok {
         let _ = std::fs::copy(&backup, target);
-        let e = res.err().unwrap_or_else(|| "the merged database does not open".into());
+        let e = res.err().unwrap_or_else(|| tr("the merged database does not open").into());
         config::log(&format!("merge cancelled on {}: {e}", Path::new(target).display()));
-        return Err(format!("Merge failed, the file was restored: {e}"));
+        return Err(tf!("Merge failed, the file was restored: {}", e));
     }
     config::log(&format!("merge {:?} into {} ({})", mode, Path::new(target).display(), res.as_ref().unwrap()));
     Ok((res.unwrap(), backup))
 }
 
-fn copy_missing(cli: &str, target: &str, source: &str, pw_t: &str, pw_s: &str, uuids: &[String], fresh: bool) -> Result<usize, String> {
+fn copy_missing(cli: &str, target: &str, source: &str, pw_t: &str, pw_s: &str, uuids: &[String], fresh: bool, dest: Option<&[(String, String)]>) -> Result<usize, String> {
     let keep: HashSet<String> = uuids.iter().filter_map(|u| uuid_b64(u)).collect();
     if keep.is_empty() {
         return Ok(0);
     }
     let mut xml = run(cli, &["export", "-q", "-f", "xml", source], format!("{pw_s}\n"))?;
-    let filtered = filter_xml(&xml, &keep, fresh);
+    let filtered = filter_xml(&xml, &keep, fresh, dest);
     xml.zeroize();
     let (mut fx, kept) = filtered?;
     if kept == 0 {
@@ -250,16 +361,16 @@ pub struct Transfer {
 /// anything) if a path is ambiguous: a name with "/" or two entries with the same title in the same group.
 pub(crate) fn remove_paths(source: &str, pw_s: &str, uuids: &[String]) -> Result<Vec<String>, String> {
     let ents = crate::kdb::entries(source, pw_s).map_err(|e| match e {
-        crate::kdb::OpenErr::BadKey => "the source password is not valid".to_string(),
+        crate::kdb::OpenErr::BadKey => tr("the source password is not valid").to_string(),
         crate::kdb::OpenErr::Other(e) => e,
     })?;
     let key = |e: &crate::kdb::Ent| -> Vec<String> { e.path.iter().filter(|x| !x.is_empty()).cloned().chain([e.title.clone()]).collect() };
     let mut out = Vec::new();
     for u in uuids {
-        let e = ents.iter().find(|e| &e.uuid == u).ok_or("an entry is no longer in the source: refresh the index and try again")?;
+        let e = ents.iter().find(|e| &e.uuid == u).ok_or(tr("an entry is no longer in the source: refresh the index and try again"))?;
         let k = key(e);
         if k.iter().any(|x| x.is_empty() || x.contains('/')) {
-            return Err(format!("\"{}\": the name (or a group) is empty or contains \"/\", so it cannot be moved safely. Use \"Copy\".", e.label()));
+            return Err(tf!("\"{}\": the name (or a group) is empty or contains \"/\", so it cannot be moved safely. Use \"Copy\".", e.label()));
         }
         // a group with the same name as the entry, at the same level, would make the path ambiguous
         let group_clash = ents.iter().any(|x| {
@@ -267,10 +378,10 @@ pub(crate) fn remove_paths(source: &str, pw_s: &str, uuids: &[String]) -> Result
             g.len() >= k.len() && g.iter().zip(&k).all(|(a, b)| *a == b)
         });
         if group_clash {
-            return Err(format!("\"{}\": the same group has a subgroup with the same name, so it cannot be moved safely. Use \"Copy\".", e.label()));
+            return Err(tf!("\"{}\": the same group has a subgroup with the same name, so it cannot be moved safely. Use \"Copy\".", e.label()));
         }
         if ents.iter().filter(|x| key(x) == k).count() != 1 {
-            return Err(format!("\"{}\": the same group has another entry with the same title, so it cannot be moved safely. Use \"Copy\".", e.label()));
+            return Err(tf!("\"{}\": the same group has another entry with the same title, so it cannot be moved safely. Use \"Copy\".", e.label()));
         }
         out.push(k.join("/"));
     }
@@ -281,28 +392,28 @@ pub(crate) fn remove_paths(source: &str, pw_s: &str, uuids: &[String]) -> Result
 /// (new UUID): if the target already has the same entry, the original stays as well.
 /// With `remove`, entries are taken out of the source only after the target has been written and reopened; if
 /// the removal fails the source goes back as it was (the copies stay in the target).
-pub fn transfer(target: &str, source: &str, pw_t: &str, pw_s: &str, uuids: &[String], remove: bool) -> Result<Transfer, String> {
-    let cli = cli().ok_or("keepassxc-cli not found (KeePassXC is required).")?;
+pub fn transfer(target: &str, source: &str, pw_t: &str, pw_s: &str, uuids: &[String], remove: bool, dest: Option<&[(String, String)]>) -> Result<Transfer, String> {
+    let cli = cli().ok_or(tr("keepassxc-cli not found (KeePassXC is required)."))?;
     if kpx_busy() {
-        return Err("Quit KeePassXC before copying or moving the entries.".into());
+        return Err(tr("Quit KeePassXC before copying or moving the entries.").into());
     }
     let same = |a: &str, b: &str| a == b || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y);
     if same(target, source) {
-        return Err("Source and target are the same database.".into());
+        return Err(tr("Source and target are the same database.").into());
     }
     let rm = if remove { remove_paths(source, pw_s, uuids)? } else { Vec::new() };
     let mut backups = vec![backup_copy(target)?];
-    let res = copy_missing(&cli, target, source, pw_t, pw_s, uuids, true);
+    let res = copy_missing(&cli, target, source, pw_t, pw_s, uuids, true, dest);
     let ok = matches!(res, Ok(n) if n > 0) && matches!(crate::kdb::verify(target, pw_t), Ok(true));
     if !ok {
         let _ = std::fs::copy(&backups[0], target);
         let e = match res {
-            Ok(0) => "no entry found in the source".to_string(),
-            Ok(_) => "the target database does not open".to_string(),
+            Ok(0) => tr("no entry found in the source").to_string(),
+            Ok(_) => tr("the target database does not open").to_string(),
             Err(e) => e,
         };
         config::log(&format!("transfer cancelled on {}: {e}", Path::new(target).display()));
-        return Err(format!("Copy failed, the target was restored: {e}"));
+        return Err(tf!("Copy failed, the target was restored: {}", e));
     }
     let copied = res.unwrap_or(0);
     let mut moved = 0;
@@ -314,12 +425,12 @@ pub fn transfer(target: &str, source: &str, pw_t: &str, pw_s: &str, uuids: &[Str
                 run(&cli, &["rm", "-q", source, path], format!("{pw_s}\n"))?;
                 moved += 1;
             }
-            matches!(crate::kdb::verify(source, pw_s), Ok(true)).then_some(()).ok_or_else(|| "the source no longer opens".to_string())
+            matches!(crate::kdb::verify(source, pw_s), Ok(true)).then_some(()).ok_or_else(|| tr("the source no longer opens").to_string())
         })();
         if let Err(e) = r {
             let _ = std::fs::copy(&sb, source);
             config::log(&format!("move cancelled on {}: {e}", Path::new(source).display()));
-            return Err(format!("The entries were copied to {}, but not removed from the source (restored): {e}", Path::new(target).file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default()));
+            return Err(tf!("The entries were copied to {}, but not removed from the source (restored): {}", Path::new(target).file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default(), e));
         }
     }
     config::log(&format!("{} {copied} entries from {} to {}", if remove { "moved" } else { "copied" }, Path::new(source).display(), Path::new(target).display()));
@@ -406,18 +517,34 @@ mod e2e {
         let (a, b) = setup(&d);
         let ents = crate::kdb::entries(&b, "pwB").ok().unwrap();
         let uu = |t: &str| ents.iter().filter(|e| e.title == t).map(|e| e.uuid.clone()).collect::<Vec<_>>();
-        let t = transfer(&a, &b, "pwA", "pwB", &uu("Common"), false).unwrap();
+        let t = transfer(&a, &b, "pwA", "pwB", &uu("Common"), false, None).unwrap();
         assert_eq!((t.copied, t.moved), (1, 0));
         let in_a = crate::kdb::entries(&a, "pwA").ok().unwrap();
         assert_eq!(in_a.iter().filter(|e| e.title == "Common").count(), 2, "entry duplicated");
         assert_eq!(crate::kdb::entries(&b, "pwB").ok().unwrap().iter().filter(|e| e.title == "Common").count(), 1, "source untouched");
-        let t = transfer(&a, &b, "pwA", "pwB", &uu("OnlyInB"), true).unwrap();
+        let t = transfer(&a, &b, "pwA", "pwB", &uu("OnlyInB"), true, None).unwrap();
         assert_eq!((t.copied, t.moved), (1, 1));
         assert!(!crate::kdb::entries(&b, "pwB").ok().unwrap().iter().any(|e| e.title == "OnlyInB"), "removed from the source");
         assert_eq!(show(&a, "Work/OnlyInB", "Password"), "secretB");
         let att = run(&cli().unwrap(), &["attachment-export", "-q", "--stdout", &a, "Work/OnlyInB", "doc.txt"], "pwA\n".into()).unwrap();
         assert_eq!(att.trim(), "attachment-test");
         assert!(!config::file("merge.tmp").exists());
+        // transfer into a chosen group of the target: lands there, no group is created or changed
+        let (a, b) = setup(&d);
+        cli_ok(&["mkdir", "-q", &a, "Work/VPN"], "pwA\n");
+        let groups = target_groups(&a, "pwA").unwrap();
+        let vpn = groups.iter().find(|g| g.label() == "Work › VPN").expect("group listed").clone();
+        assert_eq!(vpn.chain.len(), 2);
+        let before = run(&cli().unwrap(), &["ls", "-R", "-f", "-q", &a], "pwA\n".into()).unwrap();
+        let ents = crate::kdb::entries(&b, "pwB").ok().unwrap();
+        let ids: Vec<String> = ents.iter().map(|e| e.uuid.clone()).collect(); // both entries of B, from different places
+        let t = transfer(&a, &b, "pwA", "pwB", &ids, false, Some(&vpn.chain)).unwrap();
+        assert_eq!(t.copied, 2);
+        assert_eq!(show(&a, "Work/VPN/OnlyInB", "Password"), "secretB");
+        assert_eq!(show(&a, "Work/VPN/Common", "Password"), "new");
+        let after = run(&cli().unwrap(), &["ls", "-R", "-f", "-q", &a], "pwA\n".into()).unwrap();
+        let groups_of = |s: &str| s.lines().filter(|l| l.ends_with('/')).map(String::from).collect::<Vec<_>>();
+        assert_eq!(groups_of(&before), groups_of(&after), "no group created or moved");
         // wrong password: error and file untouched
         let before = std::fs::read(&a).unwrap();
         assert!(apply(Mode::Full, &a, &b, "pwA", "wrong", &[]).is_err());
@@ -438,11 +565,45 @@ mod tests {
     }
 
     #[test]
+    fn groups_and_placement() {
+        let xml = r#"<?xml version="1.0"?><KeePassFile><Meta><RecycleBinUUID>Ymlu</RecycleBinUUID></Meta><Root>
+<Group><UUID>cm9vdA==</UUID><Name>Root</Name>
+  <Group><UUID>QQ==</UUID><Name>A</Name>
+    <Group><UUID>Qg==</UUID><Name>B</Name><Entry><UUID>a2VlcA==</UUID></Entry></Group>
+  </Group>
+  <Group><UUID>Ymlu</UUID><Name>Recycle</Name></Group>
+  <Entry><UUID>dmlh</UUID></Entry>
+</Group></Root></KeePassFile>"#;
+        let g = groups_of_xml(xml).unwrap();
+        assert_eq!(g.iter().map(|x| x.label()).collect::<Vec<_>>(), vec!["A", "A › B"]);
+        assert_eq!(g[1].chain, vec![("QQ==".to_string(), "A".to_string()), ("Qg==".to_string(), "B".to_string())]);
+        assert_eq!(g[1].depth(), 1);
+        // both entries (from different groups) end up inside A/B, with the target's UUIDs for A and B
+        let keep: HashSet<String> = ["a2VlcA==".to_string(), "dmlh".to_string()].into();
+        let (out, n) = filter_xml(xml, &keep, false, Some(&g[1].chain)).unwrap();
+        assert_eq!(n, 2);
+        let doc = Element::parse(out.as_bytes()).unwrap();
+        let root = doc.get_child("Root").unwrap().get_child("Group").unwrap();
+        assert!(root.children.iter().all(|c| !matches!(c, XMLNode::Element(e) if e.name == "Entry")), "nothing left in the root");
+        let a = root.get_child("Group").unwrap();
+        assert_eq!((child_text(a, "UUID"), child_text(a, "Name")), ("QQ==".into(), "A".into()));
+        let b = a.get_child("Group").unwrap();
+        assert_eq!(child_text(b, "UUID"), "Qg==");
+        assert_eq!(b.children.iter().filter(|c| matches!(c, XMLNode::Element(e) if e.name == "Entry")).count(), 2);
+        // empty chain = the root itself
+        let (out, _) = filter_xml(xml, &keep, false, Some(&[])).unwrap();
+        let doc = Element::parse(out.as_bytes()).unwrap();
+        let root = doc.get_child("Root").unwrap().get_child("Group").unwrap();
+        assert_eq!(root.children.iter().filter(|c| matches!(c, XMLNode::Element(e) if e.name == "Entry")).count(), 2);
+        assert!(root.get_child("Group").is_none());
+    }
+
+    #[test]
     fn xml_filter_fresh_uuid() {
         let xml = r#"<?xml version="1.0"?><KeePassFile><Meta/><Root><Group><UUID>cm9vdA==</UUID><Name>Root</Name>
 <Entry><UUID>a2VlcA==</UUID><History><Entry><UUID>a2VlcA==</UUID></Entry></History></Entry></Group></Root></KeePassFile>"#;
         let keep: HashSet<String> = ["a2VlcA==".to_string()].into();
-        let (out, n) = filter_xml(xml, &keep, true).unwrap();
+        let (out, n) = filter_xml(xml, &keep, true, None).unwrap();
         assert_eq!(n, 1);
         assert!(!out.contains("a2VlcA=="), "{out}");
         assert!(out.contains("cm9vdA=="), "the group keeps its UUID");
@@ -467,7 +628,7 @@ mod tests {
   <Group><UUID>Ymlu</UUID><Name>Binned</Name><Entry><UUID>a2VlcA==</UUID></Entry></Group>
 </Group><DeletedObjects><DeletedObject><UUID>eA==</UUID></DeletedObject></DeletedObjects></Root></KeePassFile>"#;
         let keep: HashSet<String> = ["a2VlcA==".to_string()].into();
-        let (out, n) = filter_xml(xml, &keep, false).unwrap();
+        let (out, n) = filter_xml(xml, &keep, false, None).unwrap();
         assert_eq!(n, 1);
         assert!(out.contains("a2VlcA==") && out.contains("Work") && out.contains("> spaces <"));
         assert!(!out.contains("dmlh") && !out.contains("Empty") && !out.contains("Binned") && !out.contains("DeletedObjects"));

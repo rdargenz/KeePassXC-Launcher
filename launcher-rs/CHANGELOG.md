@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+- The vault now locks when the screen locks and when the Mac goes to sleep, as well as after 15 minutes of inactivity.
+- Copy and move: choose the group of the target database that receives the entries (or its root), instead of recreating the source groups.
+- Italian interface, with a language menu (Auto follows macOS, English, Italiano); texts without a translation stay in English.
+
 ## 1.1.0
 - Tidy up › Possible conflicts: every older version has a "Merge into the most recent…" button that opens the merge window directly (preview of the changes, safety copy, automatic restore on error), without going through the comparison.
 

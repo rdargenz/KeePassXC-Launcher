@@ -1,3 +1,5 @@
+#[macro_use]
+mod i18n;
 mod app;
 mod backup;
 mod clients;
@@ -9,6 +11,7 @@ mod merge;
 mod ops;
 mod report;
 mod scan;
+mod syslock;
 mod sigmsg;
 mod theme;
 mod update;
@@ -75,8 +78,10 @@ fn main() -> eframe::Result<()> {
             println!("location: {loc} · {top}: {n}");
         }
         println!("keepassxc-cli: {:?}", merge::cli());
+        println!("screen locked: {}", syslock::screen_locked());
         return Ok(());
     }
+    i18n::apply(i18n::choice(), false);
     let opts = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default().with_icon(app_icon()).with_inner_size([1280.0, 800.0]).with_min_inner_size([900.0, 560.0]).with_title("KeePassXC Launcher")
             .with_fullsize_content_view(true)

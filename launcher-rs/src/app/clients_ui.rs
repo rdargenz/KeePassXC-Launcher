@@ -10,19 +10,19 @@ impl App {
     pub(super) fn clients_page(&mut self, ui: &mut egui::Ui, p: Pal, acts: &mut Vec<Act>) {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                theme::page_header(ui, p, "Wallet", "Organize the databases by wallet. The tree is mirrored in the vault groups (Database › Wallet › …).");
+                theme::page_header(ui, p, "Wallet", tr("Organize the databases by wallet. The tree is mirrored in the vault groups (Database › Wallet › …)."));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(theme::primary(p, "➕  New wallet")).clicked() {
+                if ui.add(theme::primary(p, tr("➕  New wallet"))).clicked() {
                     acts.push(Act::NewClient(None, vec![]));
                 }
-                if ui.add(theme::btn("Collapse all")).clicked() {
+                if ui.add(theme::btn(tr("Collapse all"))).clicked() {
                     acts.push(Act::ExpandAll(false));
                 }
-                if ui.add(theme::btn("Expand all")).clicked() {
+                if ui.add(theme::btn(tr("Expand all"))).clicked() {
                     acts.push(Act::ExpandAll(true));
                 }
-                if ui.add(theme::btn("📊  Report…")).on_hover_text("Excel per wallet: databases, status, entry health (no passwords)").clicked() {
+                if ui.add(theme::btn("📊  Report…")).on_hover_text(tr("Excel per wallet: databases, status, entry health (no passwords)")).clicked() {
                     acts.push(Act::Report);
                 }
             });
@@ -33,7 +33,7 @@ impl App {
             if order.is_empty() {
                 theme::card(p).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    theme::empty_state(ui, p, "🏢", "No wallets", "Create a wallet, then assign the databases with the \"Wallet\" button or by right-clicking.");
+                    theme::empty_state(ui, p, "🏢", tr("No wallets"), tr("Create a wallet, then assign the databases with the \"Wallet\" button or by right-clicking."));
                 });
             }
             for n in order.iter().filter(|n| !n.contains('/')) {
@@ -47,11 +47,11 @@ impl App {
             self.rules_card(ui, p, acts);
             ui.add_space(12.0);
             let un: Vec<&Row> = self.rows.iter().filter(|r| !r.excluded() && !self.assign.contains_key(&r.path) && !is_old_file(r)).collect();
-            theme::section(ui, p, &format!("No wallet ({})", un.len()));
+            theme::section(ui, p, &tf!("No wallet ({})", un.len()));
             theme::card(p).inner_margin(Margin::same(12)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 if un.is_empty() {
-                    ui.label(RichText::new("Every database has a wallet.").color(p.muted));
+                    ui.label(RichText::new(tr("Every database has a wallet.")).color(p.muted));
                 }
                 for r in un {
                     self.file_row(ui, p, r, 0, acts);
@@ -83,22 +83,22 @@ impl App {
             }
             theme::pill(ui, plural(total, "database", "databases"), p.teal);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(theme::btn("🗑")).on_hover_text("Delete").clicked() {
+                if ui.add(theme::btn("🗑")).on_hover_text(tr("Delete")).clicked() {
                     acts.push(Act::DeleteClient(node.to_string()));
                 }
-                if ui.add(theme::btn("✏")).on_hover_text("Rename").clicked() {
+                if ui.add(theme::btn("✏")).on_hover_text(tr("Rename")).clicked() {
                     acts.push(Act::RenameClient(node.to_string()));
                 }
-                if ui.add(theme::btn("＋  Subfolder")).clicked() {
+                if ui.add(theme::btn(tr("＋  Subfolder"))).clicked() {
                     acts.push(Act::NewClient(Some(node.to_string()), vec![]));
                 }
-                if ui.add(theme::btn("📐")).on_hover_text("Automatic rule: assign the files in its folder to this wallet").clicked() {
+                if ui.add(theme::btn("📐")).on_hover_text(tr("Automatic rule: assign the files in its folder to this wallet")).clicked() {
                     acts.push(Act::NewRule(Some(node.to_string())));
                 }
-                if ui.add(theme::btn("Show")).on_hover_text("Filter the Databases list on this wallet").clicked() {
+                if ui.add(theme::btn(tr("Show"))).on_hover_text(tr("Filter the Databases list on this wallet")).clicked() {
                     acts.push(Act::FilterClient(Some(ClientFilter::Node(node.to_string()))));
                 }
-                if ui.add_enabled(total > 0, theme::primary(p, "▶  Open all")).clicked() {
+                if ui.add_enabled(total > 0, theme::primary(p, tr("▶  Open all"))).clicked() {
                     acts.push(Act::OpenClient(node.to_string()));
                 }
             });
@@ -120,16 +120,16 @@ impl App {
             ui.add_space(indent as f32 * 22.0 + 6.0);
             let aged = r.flags.iter().any(|f| matches!(f, Flag::Old | Flag::Backup));
             let name = RichText::new(r.display()).color(if aged { p.aged } else { p.text });
-            if ui.add(egui::Label::new(name).sense(egui::Sense::click())).on_hover_text(format!("{}\nDouble-click to open", r.path)).double_clicked() {
+            if ui.add(egui::Label::new(name).sense(egui::Sense::click())).on_hover_text(tf!("{}\nDouble-click to open", r.path)).double_clicked() {
                 acts.push(Act::Open(vec![r.path.clone()]));
             }
             if r.pw {
-                theme::pill(ui, "🔑", p.ok).on_hover_text("Password in the vault");
+                theme::pill(ui, "🔑", p.ok).on_hover_text(tr("Password in the vault"));
             }
             ui.add(egui::Label::new(RichText::new(&r.pretty).size(11.5).color(p.muted)).truncate());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.menu_button("🏢", |ui| client_menu_items(ui, &self.nodes, std::slice::from_ref(&r.path), acts)).response.on_hover_text("Assign to wallet");
-                if ui.add(theme::btn("▶")).on_hover_text("Open").clicked() {
+                ui.menu_button("🏢", |ui| client_menu_items(ui, &self.nodes, std::slice::from_ref(&r.path), acts)).response.on_hover_text(tr("Assign to wallet"));
+                if ui.add(theme::btn("▶")).on_hover_text(tr("Open")).clicked() {
                     acts.push(Act::Open(vec![r.path.clone()]));
                 }
             });
@@ -137,10 +137,10 @@ impl App {
     }
 
     pub(super) fn rules_card(&mut self, ui: &mut egui::Ui, p: Pal, acts: &mut Vec<Act>) {
-        theme::section(ui, p, "Automatic rules");
+        theme::section(ui, p, tr("Automatic rules"));
         theme::card(p).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("Files found in a folder are assigned on their own to the chosen wallet (manual assignments stay).").color(p.muted).size(12.0));
+            ui.label(RichText::new(tr("Files found in a folder are assigned on their own to the chosen wallet (manual assignments stay).")).color(p.muted).size(12.0));
             ui.add_space(4.0);
             for (i, r) in self.rules.iter().enumerate() {
                 ui.horizontal(|ui| {
@@ -149,17 +149,17 @@ impl App {
                     ui.label(RichText::new("→").color(p.muted));
                     theme::pill(ui, r.node.replace('/', " › "), p.teal);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(theme::btn("🗑")).on_hover_text("Delete the rule").clicked() {
+                        if ui.add(theme::btn("🗑")).on_hover_text(tr("Delete the rule")).clicked() {
                             acts.push(Act::DeleteRule(i));
                         }
                     });
                 });
             }
             ui.horizontal(|ui| {
-                if ui.add(theme::btn("➕  New rule…")).clicked() {
+                if ui.add(theme::btn(tr("➕  New rule…"))).clicked() {
                     acts.push(Act::NewRule(None));
                 }
-                if ui.add_enabled(!self.rules.is_empty(), theme::btn("Apply now")).clicked() {
+                if ui.add_enabled(!self.rules.is_empty(), theme::btn(tr("Apply now"))).clicked() {
                     acts.push(Act::ApplyRules);
                 }
             });
@@ -200,11 +200,11 @@ pub(super) fn client_menu_items(ui: &mut egui::Ui, nodes: &[String], targets: &[
     if !nodes.is_empty() {
         ui.separator();
     }
-    if ui.button("No wallet").clicked() {
+    if ui.button(tr("No wallet")).clicked() {
         acts.push(Act::Assign(targets.to_vec(), None));
         ui.close_menu();
     }
-    if ui.button("➕  New wallet…").clicked() {
+    if ui.button(tr("➕  New wallet…")).clicked() {
         acts.push(Act::NewClient(None, targets.to_vec()));
         ui.close_menu();
     }
